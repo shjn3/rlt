@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Rotate Rings level editor</title>
+</head>
+<body>
+    <header>
+        <div class="bar top">
+            <strong class="brand"><span></span>Ring Editor</strong>
+            <div class="group">
+                <button id="open-folder" data-icon="folder">Open levels folder</button>
+            </div>
+            <div class="group">
+                <button id="import" data-icon="import">Import files</button>
+                <input id="files" type="file" accept=".json" multiple hidden>
+                <button id="download" data-icon="export">Export level</button>
+                <button id="download-all" data-icon="archive">Export all (.zip)</button>
+            </div>
+            <div class="group">
+                <button id="check" data-icon="check">Check level</button>
+                <button id="check-all" data-icon="checks">Check all levels</button>
+                <button id="solve" data-icon="search">Find solution</button>
+            </div>
+            <div class="end">
+                <button id="help" data-icon="help" data-key="?">Shortcuts</button>
+                <button id="open-settings" data-icon="settings">Settings</button>
+            </div>
+        </div>
+        <div class="bar crumbs">
+            <span class="path">Levels /</span>
+            <strong id="title">Level</strong>
+            <div class="group">
+                <button id="save" data-icon="save" data-key="Ctrl S">Save</button>
+                <button id="save-all" data-icon="save">Save all</button>
+                <button id="duplicate" data-icon="copy">Duplicate</button>
+                <button id="open-random" data-icon="dice">Random level</button>
+            </div>
+            <div class="group">
+                <button id="play" data-icon="play" data-key="P">Playtest</button>
+                <button id="restart" data-icon="restart" data-key="R" hidden>Restart</button>
+                <button id="auto" data-icon="forward" data-key="A">Auto play</button>
+            </div>
+            <span id="status"></span>
+        </div>
+    </header>
+    <nav>
+        <div class="card">
+            <h4 data-icon="layers">Levels</h4>
+            <div id="levels"></div>
+        </div>
+    </nav>
+    <section id="stats-column">
+        <details id="stats-panel" class="panel" open>
+            <summary data-icon="stats">Stats</summary>
+            <div id="stats"></div>
+        </details>
+        <details id="create-panel" class="panel" open>
+            <summary data-icon="plus">Create</summary>
+            <div id="add"></div>
+        </details>
+        <details id="elements-panel" class="panel" open>
+            <summary data-icon="layers">Elements</summary>
+            <div id="elements"></div>
+        </details>
+    </section>
+    <main>
+        <canvas id="board"></canvas>
+        <div id="view-bar">
+            <label><input type="checkbox" id="magnet" checked> Magnet <kbd>M</kbd></label>
+            <label><input type="checkbox" id="ids" checked> IDs <kbd>I</kbd></label>
+            <label><input type="checkbox" id="scale"> Scale <kbd>S</kbd></label>
+            <label>Grid
+                <select id="snap">
+                    <option value="0">off</option>
+                    <option value="5" selected>5</option>
+                    <option value="10">10</option>
+                    <option value="25">25</option>
+                    <option value="50">50</option>
+                </select>
+            </label>
+            <span class="gap"></span>
+            <button id="zoom-out" title="Zoom out (-)">−</button>
+            <button id="zoom-reset" title="Fit the screen (0)">100%</button>
+            <button id="zoom-in" title="Zoom in (+)">+</button>
+        </div>
+    </main>
+    <aside>
+        <div id="solution"></div>
+        <div id="issues"></div>
+        <div id="inspector"></div>
+        <details id="json-panel">
+            <summary>Level JSON</summary>
+            <textarea id="json" spellcheck="false"></textarea>
+            <button id="apply">Apply JSON</button>
+        </details>
+    </aside>
+    <dialog id="settings" class="ask">
+        <form method="dialog">
+            <h3>Settings</h3>
+            <p>UI size: text, buttons and panels. The board has its own zoom.</p>
+            <div id="ui-sizes" class="sizes"></div>
+            <div><button class="primary">Done</button></div>
+        </form>
+    </dialog>
+    <dialog id="random" class="ask">
+        <h3>Random level</h3>
+        <p>Every level made here passes the check and can be solved.</p>
+        <div class="range">
+            <label>Elements from <input id="random-min" type="number" min="1" max="15"></label>
+            <label>to <input id="random-max" type="number" min="1" max="15"></label>
+        </div>
+        <p>Shapes to include, and their share:</p>
+        <div id="random-shapes" class="shapes"></div>
+        <label><input type="checkbox" id="random-shuffle"> Random percents each time</label>
+        <p class="heading">Colours to use:</p>
+        <div id="random-colors" class="colors"></div>
+        <p id="random-note" role="status"></p>
+        <div class="actions">
+            <button id="random-cancel">Cancel</button>
+            <button id="random-replace">Replace this level</button>
+            <button id="random-new" class="primary">New level</button>
+        </div>
+    </dialog>
+    <dialog id="shortcuts">
+        <form method="dialog"><button>Close (Esc)</button></form>
+        <h3>Mouse</h3>
+        <dl>
+            <dt>Click</dt><dd>Select an element</dd>
+            <dt>Drag</dt><dd>Move it; drag the blue dot to turn it</dd>
+            <dt>Shift + click</dt><dd>Add or remove an element from the selection</dd>
+            <dt>Drag a frame corner</dt><dd>Scale the selection (one element needs scale mode)</dd>
+            <dt>Alt + drag</dt><dd>Move without the magnet</dd>
+            <dt>Wheel</dt><dd>Zoom</dd>
+            <dt>Space + drag, middle drag</dt><dd>Move the view</dd>
+        </dl>
+        <h3>Editing</h3>
+        <dl>
+            <dt>Ctrl + Z</dt><dd>Undo</dd>
+            <dt>Ctrl + Y, Ctrl + Shift + Z</dt><dd>Redo</dd>
+            <dt>Ctrl + S</dt><dd>Save</dd>
+            <dt>Ctrl + A</dt><dd>Select all</dd>
+            <dt>Shift + A</dt><dd>Pick several by clicking</dd>
+            <dt>Esc</dt><dd>Clear the selection</dd>
+            <dt>Arrow keys</dt><dd>Move by 1; with Shift, by 10</dd>
+            <dt>Ctrl + C, Ctrl + V</dt><dd>Copy and paste</dd>
+            <dt>Ctrl + J</dt><dd>Duplicate the element</dd>
+            <dt>Delete</dt><dd>Remove the selection</dd>
+            <dt>M</dt><dd>Magnet on or off</dd>
+            <dt>S</dt><dd>Scale mode on or off</dd>
+            <dt>I</dt><dd>Show or hide element ids</dd>
+        </dl>
+        <h3>View and play</h3>
+        <dl>
+            <dt>+ and -</dt><dd>Zoom in and out</dd>
+            <dt>0</dt><dd>Fit the screen</dd>
+            <dt>P</dt><dd>Playtest, or stop</dd>
+            <dt>R</dt><dd>Restart the playtest</dd>
+            <dt>A</dt><dd>Auto play, or stop</dd>
+            <dt>?</dt><dd>This list</dd>
+        </dl>
+    </dialog>
+    <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

@@ -1,0 +1,79 @@
+# Rotate Rings level editor
+
+Creates and updates `assets/resources/levels/level-N.json` in the game project.
+
+```sh
+npm install
+npm run dev        # open the printed address
+npm run check      # validate and auto-play every level file
+npm run package    # make designer/ to hand to someone without the game project
+npm run typecheck
+```
+
+The game project is expected at `../rotate-rings`. Set `ROTATE_RINGS` to use another path.
+
+## For designers
+
+`npm run package` makes `designer/`: `level-editor.html`, a copy of the levels and `README.txt` (from
+`DESIGNER.txt`). The HTML file holds the whole editor, including a minified copy of the game's parsing, shape and
+collision code, so run it again after those change. It opens by double-click and works on a folder of level files.
+
+To take their work back, run `npm run dev`, click **Import files**, choose their `level-N.json` files, check, then
+**Save all**. A file replaces the level with the same number (one undo step) or is added.
+
+## Using it
+
+- **Level list:** ✓ valid or ✗ invalid (errors, or no solution found by a check), the open level in blue. **+** adds
+  a level. 🗑 deletes one after asking: later levels move down a number and `levelCount` drops. It writes at once,
+  needs other levels saved first, and Ctrl+Z cannot undo it.
+- **+ and Duplicate** make the next number. Saving it also raises `levelCount` in the game's
+  `config/GameSettings.ts`. Then open Cocos Creator so it writes the `.meta` file, and commit both.
+- **Stats:** a panel next to the level list you can hide or show (click its title), with the number of rings and sticks by shape, locks, single latches and markers in the level.
+- **Problems:** errors, including a lock or latch off its element, block saving; warnings cover unlinked elements, overlaps and
+  elements off screen. Elements with a problem get a red outline. **Check level** also searches for a solution.
+- **Find solution** (or Check level): lists the moves that clear the level. **Play solution** animates them; click a
+  move to watch from there, and Stop (P) returns to editing. "No solution found" is a strong hint, not proof: the
+  search tries positions in steps and stops after 5 seconds.
+- **Sticks:** they turn to any angle with their latches. A latch stays on its stick and slides along the edge
+  it is on; a new U-stick gets one on each leg, a line or L-stick gets one.
+- **Magnet (M):** catches centres, stick ends, alignment lines and 45 degree angles, and puts a lock or latch on
+  its element. A sliding latch catches the middle and ends of its edge and lines up with other elements. Hold Alt to drag freely. **Grid** applies when nothing catches.
+- **Stop pins:** **Add stop pin** on a circle or arc puts a peg on its band. It turns with the ring, holds nothing,
+  and blocks other elements. Drag its white dot to move it; drag inside the ring to point it inward.
+- **Board:** click to select, drag to move, drag the blue dot to turn. A stick takes its latches along. Drag a lock to place it on its target;
+  its angle follows. Drag the white dots to shape a bezier.
+- **Select all (Ctrl+A):** drag a corner of the frame, or use the panel, to scale the level about its middle: radii,
+  every stick edge and bend, curves, and the positions of everything. Band thickness stays.
+- **Scale mode (S, under the board):** a selected element gets a frame in place of the turn dot. Drag a corner to
+  resize it about its centre, or type a `scale %` in the panel. Its locks stay on what they hold; a lock another
+  element has on it is not moved, so it can come off.
+- **Settings:** UI size, 90% to 175%, for larger text, buttons and panels. It is remembered in the browser.
+- **Random level:** choose how many elements (up to 15), which shapes and their percents (or random percents), and which colours. Only a
+  level that passes the check and that the solver clears is used, as a new level or in place of the open one (Ctrl+Z
+  brings that back). The layout is a grid: rings hold their neighbours, sticks get their latches, and linked rings never share a colour
+  (`src/edit/random.ts`).
+- **Levels list:** search by number, or show only valid, invalid or unsaved levels, or those with sticks, locks or
+  latches. A page holds 15 levels; opening a level turns to its page.
+- **Select some:** Shift+click elements, or press Shift+A and click them (Esc ends). Scale, drag, arrow keys and
+  Delete then act on those, with their locks and latches. A lock between a selected and an unselected element can
+  come off its target; Problems shows it.
+- **Arrow keys:** move the selection by 1, or by 10 with Shift. A latch slides along its stick.
+- **Auto play (A):** solves and plays the open level, then each level after it. It stops at one with errors or no
+  solution found, or when you press A or Stop, or open another level.
+- **IDs (I):** shows or hides each element's id on the board.
+- **Create and Elements panels:** under Stats. Click a title to hide or show. Elements lists everything with its locks
+  and latches; click a line to select it.
+- **Zoom:** mouse wheel, the − / + buttons or the - and + keys; 0 or the percentage fits the screen. Drag with
+  Space held, or with the middle button, to move the view.
+- **Playtest (P):** drag rings as a player would. R restarts.
+- **Shortcuts (?):** lists every key and mouse action.
+- **Keys:** Ctrl+J duplicate the element, Ctrl+C / Ctrl+V copy and paste it (also into another level; a ring
+  comes without its locks), Ctrl+S save, Ctrl+Z / Ctrl+Y undo and redo, Delete removes the selection.
+- **Level JSON:** for anything without a form, such as composite segments or a custom color.
+
+## What matches the game
+
+Parsing, ring building, shapes, collisions, locks, latches and pin stops run the game's own scripts.
+`src/shim/` stands in for the engine; `src/shim/RingObject.ts` and `src/play/Playtest.ts` repeat the movement
+and release rules of `RingObject` and `LevelController`, so change them together. Art, effects and the shake of
+a held ring are not reproduced, and ball-mode levels cannot be played.

@@ -1,0 +1,51 @@
+Rotate Rings level editor
+
+SETUP
+1. Keep this folder anywhere on your computer. Nothing to install.
+2. Double-click level-editor.html. Use Chrome or Edge.
+3. Click "Open levels folder", choose the "levels" folder next to this file, and allow editing.
+
+WORKING
+- Pick a level on the left. A tick means it is valid, a cross that something is wrong. "+" or
+  "Duplicate" makes the next number. The bin deletes a level and moves later ones down a number.
+- Click an element to select it. Drag to move. Drag the blue dot to turn.
+- A circle or arc can carry stop pins: select it and click "Add stop pin". A stop pin turns with
+  its ring and blocks other elements. Drag its white dot to move it, inside the ring to point it inward.
+- The magnet (M) catches centres, stick ends, alignment lines and 45 degree angles.
+  It puts a lock or latch onto its element. A band must cross a lock straight: keep the two
+  ring centres in line with the lock's handle, and the magnet will catch that line. Hold Alt to drag freely.
+- A stick turns to any angle and its latches turn with it. A latch only slides along its stick,
+  in the direction of the edge it is on. The magnet catches the middle and ends of that edge and
+  lines it up with other elements. A new U-stick has a latch on each leg.
+- Ctrl+A selects everything. Drag a corner of the frame to make the whole level bigger or smaller, or
+  type a percentage on the right. Band thickness stays the same.
+- Shift+click picks several elements (or press Shift+A, then click them; Esc ends). Drag one to move
+  them together, or drag a corner of the frame to scale them.
+- To resize one element, tick "Scale" (S) under the board and drag a corner of its frame.
+  Untick it to turn elements with the blue dot again.
+- The level list can be searched by number or filtered. It shows 15 levels a page.
+- Text too small? "Settings" at the top makes the whole editor larger.
+- "Random level" at the top makes a level that can be solved, from the shapes, amounts and colours you choose.
+- "Create" on the left adds rings, sticks and markers. "Elements" lists them; click one to select it.
+  "IDs" (I) shows or hides element names.
+- Arrow keys move the selected element by 1, or by 10 with Shift. A latch slides along its stick.
+- The mouse wheel or the - and + buttons zoom. Press 0 to fit the screen. Hold Space and drag to move
+  the view.
+- "Stats" next to the level list (click it to hide or show) counts the rings, sticks, locks, single latches and markers in the level.
+- "Problems" on the right lists what is wrong. Click a line to select the element.
+  Red stops saving. Yellow is advice. Each element with a problem has a red outline.
+- "Find solution" (or "Check level") lists the moves that clear the level. "Play solution" shows them
+  on the board; "Stop" goes back to editing. "No solution found" is a strong hint, not proof.
+- "Auto play" (A) plays this level and then each one after it by itself. Press A again to stop.
+- "Playtest" lets you play it yourself.
+- Ctrl+J duplicates the selected element. Ctrl+C and Ctrl+V copy it, also into another level.
+  A copied ring comes without its locks; a copied stick keeps its latches.
+- "Shortcuts" (or ?) lists every key and mouse action.
+- Ctrl+S saves the level into the folder. Ctrl+Z and Ctrl+Y undo and redo.
+
+SENDING LEVELS BACK
+Zip the "levels" folder, or click "Export all (.zip)", and send it.
+
+OTHER BROWSERS
+"Open levels folder" is hidden outside Chrome and Edge. Use "Import files" (or drop the
+files on the page), edit, then "Export all (.zip)". Nothing is kept after closing the page.

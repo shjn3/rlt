@@ -1,0 +1,17 @@
+{
+    "compilerOptions": {
+        "target": "ES2022",
+        "module": "ESNext",
+        "moduleResolution": "bundler",
+        "lib": ["ES2022", "DOM"],
+        "types": ["node", "vite/client"],
+        "strict": true,
+        "noEmit": true,
+        "skipLibCheck": true,
+        "isolatedModules": true,
+        "paths": { "cc": ["./src/shim/cc.ts"],
+            "#game/RingObject": ["./src/shim/RingObject.ts"],
+            "#game/RingLock": ["./src/shim/RingLock.ts"] }
+    },
+    "include": ["src", "server", "vite.config.ts"]
+}
