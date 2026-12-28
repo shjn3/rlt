@@ -68,7 +68,7 @@ function drawRing(context: CanvasRenderingContext2D, ring: RingObject, selected:
     }
     context.strokeStyle = css(ring);
     context.lineWidth = ring.thickness;
-    context.globalAlpha = ring.solid ? 1 : 0.4;
+    context.globalAlpha *= ring.solid ? 1 : 0.4;
     context.stroke();
     context.restore();
 }

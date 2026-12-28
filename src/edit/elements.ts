@@ -13,7 +13,7 @@ export type Selection =
     | null;
 
 /** The ring skins by `skinId`, from 1. */
-export const SKIN_NAMES = ['orange', 'cyan', 'green', 'blue', 'purple'];
+export const SKIN_NAMES = ['orange', 'cyan', 'green', 'blue', 'purple', 'red'];
 
 export const SHAPES: ShapeName[] = ['circle', 'arc', 'line', 'l-stick', 'u-stick', 'bezier'];
 export const isStick = (shape: ShapeName) => shape === 'line' || shape === 'l-stick' || shape === 'u-stick';
@@ -27,8 +27,11 @@ export function freeId(level: LevelData, base: string): string {
     return id;
 }
 
-/** New circles and arcs share a radius; these are the game's own defaults. */
+/** New circles and arcs share a radius, the game's own default. */
 const RADIUS = 180;
+/** A new arc runs from 0° to 270°. */
+const NEW_ARC = { startAngle: 0, sweepAngle: 270 };
+/** What the game reads where an arc leaves these out. */
 const ARC = { startAngle: 20, sweepAngle: 320 };
 
 /** Gives a shape the values it is missing. */
@@ -36,8 +39,8 @@ function applyDefaults(ring: RingDefinition): void {
     const { shape } = ring;
     if (shape === 'circle' || shape === 'arc') ring.radiusX ??= RADIUS;
     if (shape === 'arc') {
-        ring.startAngle ??= ARC.startAngle;
-        ring.sweepAngle ??= ARC.sweepAngle;
+        ring.startAngle ??= NEW_ARC.startAngle;
+        ring.sweepAngle ??= NEW_ARC.sweepAngle;
     }
     if (isStick(shape)) ring.length ??= 360;
     if (shape === 'l-stick' || shape === 'u-stick') ring.legLength ??= 135;
@@ -76,7 +79,7 @@ export function changeShape(ring: RingDefinition, shape: ShapeName): void {
 export function addRing(level: LevelData, shape: ShapeName): Selection {
     const ring: RingDefinition = {
         id: freeId(level, shape), shape, position: { x: 0, y: 0 }, angle: 0,
-        rotationMode: 'drag', skinId: level.rings.length % 5 + 1, solid: true,
+        rotationMode: 'drag', skinId: level.rings.length % SKIN_NAMES.length + 1, solid: true,
     };
     applyDefaults(ring);
     level.rings.push(ring);

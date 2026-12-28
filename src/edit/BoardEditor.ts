@@ -1,8 +1,9 @@
 import type { LevelData, PointData, RingDefinition } from '#game/levels/LevelData';
+import { worldPoints } from '../check/validate';
 import { buildScene, locksOf, type Scene } from '../game/scene';
 import type { Point } from '../view/camera';
 import { drawDot, drawScene, type Highlight } from '../view/draw';
-import { isStick, localToWorld, lockAngle, moveRing, round, worldToLocal, type Selection } from './elements';
+import { addLock, isStick, localToWorld, lockAngle, moveRing, round, worldToLocal, type Selection } from './elements';
 import { bounds, centerOf, moveLevel, scaleLevel, type Box } from './scale';
 import { latchStop, seatLatch, turnStick } from './sticks';
 import { anchors, contact, magnet, onGrid, seat, targets, type Guide, type Snapped } from './snap';
@@ -19,7 +20,9 @@ type Drag =
     | { kind: 'lock'; ring: number; index: number }
     /** Resizing elements, always from the level as it was when the corner was taken. */
     | { kind: 'scale'; from: LevelData; center: Point; distance: number; ids?: Set<string> }
-    | { kind: 'group'; ids: Set<string>; last: Point };
+    | { kind: 'group'; ids?: Set<string>; last: Point }
+    /** A box drawn from empty board; what it touches is added to `base`. */
+    | { kind: 'box'; from: Point; to: Point; base: string[]; moved: boolean };
 
 export interface BoardHost {
     level(): LevelData;
@@ -29,6 +32,8 @@ export interface BoardHost {
     /** How close, in level units, the magnet catches. 0 turns it off. */
     reach(): number;
     select(selection: Selection): void;
+    /** Only the drawing changed. */
+    redraw(): void;
     /** The level changed during a drag. */
     preview(): void;
     commit(): void;
@@ -44,6 +49,8 @@ export class BoardEditor {
     private drag: Drag | null = null;
     private guides: Guide[] = [];
     private scene: Scene | null = null;
+    /** The element waiting for a click on what its new lock should hold, and where the pointer is. */
+    private from: { id: string; pointer?: Point } | null = null;
 
     constructor(private readonly host: BoardHost) { }
 
@@ -51,6 +58,55 @@ export class BoardEditor {
     get shown(): Scene { return this.scene!; }
 
     rebuild(): void { this.scene = buildScene(this.host.level()); }
+
+    /** Whether the next click connects a lock. Selecting something else ends it. */
+    get linking(): boolean {
+        if (this.from && this.idOf(this.selection) !== this.from.id) this.from = null;
+        return !!this.from;
+    }
+
+    /** Starts connecting from the selected element, or ends it. Returns why it cannot start. */
+    link(): string | null {
+        if (this.linking) {
+            this.from = null;
+            return null;
+        }
+        const level = this.host.level();
+        const id = this.idOf(this.selection);
+        const owner = level.rings.find(ring => ring.id === id);
+        if (!owner) return 'Select one element first, then press L.';
+        if (isStick(owner.shape) || owner.shape === 'composite') return 'Only a circle, arc or bezier can carry a lock.';
+        this.sampler = null;
+        this.from = { id: owner.id };
+        return null;
+    }
+
+    /** The selection waiting for a click on the element whose skin it takes. */
+    private sampler: Selection = null;
+
+    /** Whether the next click picks up a skin. Selecting something else ends it. */
+    get sampling(): boolean {
+        if (this.sampler !== this.selection) this.sampler = null;
+        return !!this.sampler;
+    }
+
+    /** Starts the eyedropper for the selected elements, or ends it. Returns why it cannot start. */
+    sample(): string | null {
+        if (this.sampling) {
+            this.sampler = null;
+            return null;
+        }
+        if (!this.chosenIds().length) return 'Select the elements to colour first, then press I.';
+        this.from = null;
+        this.sampler = this.selection;
+        return null;
+    }
+
+    /** Drops a waiting lock connection or eyedropper. */
+    cancel(): void {
+        this.from = null;
+        this.sampler = null;
+    }
 
     draw(context: CanvasRenderingContext2D): void {
         const level = this.host.level();
@@ -65,6 +121,11 @@ export class BoardEditor {
         (level.markers ?? []).forEach((marker, i) =>
             drawDot(context, marker, 26, s?.kind === 'marker' && s.index === i ? '#00ebff' : '#ffc544'));
         for (const guide of this.guides) drawGuide(context, guide);
+        if (this.linking && this.from!.pointer) {
+            const owner = level.rings.find(ring => ring.id === this.from!.id)!;
+            drawGuide(context, { from: this.from!.pointer, to: owner.position });
+        }
+        if (this.drag?.kind === 'box' && this.drag.moved) drawMarquee(context, between(this.drag.from, this.drag.to));
         const box = s?.kind === 'all' || s?.kind === 'group' ? bounds(level, this.scene!, chosen(s)) : null;
         if (box) drawBox(context, box);
         if (s?.kind !== 'ring' || !level.rings[s.index]) return;
@@ -84,17 +145,25 @@ export class BoardEditor {
 
     /** `add` puts the element under the pointer into the selection, or takes it out. */
     down(point: Point, add = false): void {
+        if (this.linking) return this.connect(point);
+        if (this.sampling) return this.pickSkin(point);
         const handle = this.handleAt(point);
         if (handle) this.drag = handle;
-        else if (add || this.picking) this.toggle(point);
-        else this.drag = this.memberAt(point) ?? this.elementAt(point);
+        else if (add || this.picking) {
+            if (!this.toggle(point)) this.drag = this.boxFrom(point, this.chosenIds());
+        } else this.drag = this.pick(point);
         this.host.select(this.selection);
     }
 
     /** `free` holds the magnet off for this movement. */
     move(point: Point, free = false): void {
+        if (this.linking) {
+            this.from!.pointer = point;
+            return this.host.redraw();
+        }
         const drag = this.drag;
         if (!drag) return;
+        if (drag.kind === 'box') return this.sweep(drag, point);
         const level = this.host.level();
         const grid = this.host.snap();
         const reach = free ? 0 : this.host.reach();
@@ -180,6 +249,22 @@ export class BoardEditor {
         this.host.preview();
     }
 
+    /** The skin of the first chosen element, or undefined with none chosen. */
+    get skin(): number | undefined {
+        const id = this.chosenIds()[0];
+        const ring = this.host.level().rings.find(item => item.id === id);
+        return ring && (ring.skinId ?? 1);
+    }
+
+    /** Gives every chosen element a skin. False when there is nothing to change. The host commits. */
+    paint(skin: number): boolean {
+        if (this.drag) return false;
+        const ids = new Set(this.chosenIds());
+        const changed = this.host.level().rings.filter(ring => ids.has(ring.id) && (ring.skinId ?? 1) !== skin);
+        for (const ring of changed) ring.skinId = skin;
+        return changed.length > 0;
+    }
+
     /** Moves the selection by an exact step, free of the magnet and grid. The host commits. */
     nudge(dx: number, dy: number): void {
         const s = this.selection;
@@ -208,9 +293,55 @@ export class BoardEditor {
 
     up(): void {
         if (!this.drag) return;
+        const boxed = this.drag.kind === 'box';
         this.drag = null;
         this.guides = [];
-        this.host.commit();
+        // A box only selects, so there is nothing to commit.
+        if (boxed) this.host.select(this.selection);
+        else this.host.commit();
+    }
+
+    /** Gives the selection the skin of the clicked element. A click on empty board gives up. */
+    private pickSkin(point: Point): void {
+        const hit = this.scene!.rings.slice().reverse().find(ring => ring.distanceTo(point) <= 8)?.objectId;
+        const source = this.host.level().rings.find(ring => ring.id === hit);
+        this.sampler = null;
+        if (source && this.paint(source.skinId ?? 1)) this.host.commit();
+        this.host.select(this.selection);
+    }
+
+    /** Puts a lock on the clicked element. A click on empty board gives up. */
+    private connect(point: Point): void {
+        const level = this.host.level();
+        const ownerId = this.from!.id;
+        const target = this.scene!.rings.slice().reverse().find(ring => ring.distanceTo(point) <= 8)?.objectId;
+        // The owner is often on top of what it should hold, so a click on it waits for another.
+        if (target === ownerId) return;
+        this.from = null;
+        if (!target) return this.host.select(this.selection);
+        const owner = level.rings.findIndex(ring => ring.id === ownerId);
+        const held = level.rings[owner].locks?.findIndex(lock => lock.targetId === target) ?? -1;
+        this.selection = held < 0 ? addLock(level, owner, target) : { kind: 'lock', ring: owner, index: held };
+        if (held < 0) this.host.commit();
+        this.host.select(this.selection);
+    }
+
+    private boxFrom(point: Point, base: string[]): Drag {
+        return { kind: 'box', from: point, to: point, base, moved: false };
+    }
+
+    /** Selects the elements the box touches, on top of those it started with. */
+    private sweep(drag: Extract<Drag, { kind: 'box' }>, point: Point): void {
+        drag.to = point;
+        // A click that wobbles is still a click.
+        drag.moved ||= Math.hypot(point.x - drag.from.x, point.y - drag.from.y) > 8;
+        if (!drag.moved) return;
+        const box = between(drag.from, point);
+        const hit = this.scene!.rings.filter(ring => touches(ring, box)).map(ring => ring.objectId);
+        const ids = [...new Set([...drag.base, ...hit])];
+        const only = ids.length === 1 ? this.host.level().rings.findIndex(ring => ring.id === ids[0]) : -1;
+        this.selection = only >= 0 ? { kind: 'ring', index: only } : ids.length ? { kind: 'group', ids } : null;
+        this.host.select(this.selection);
     }
 
     private built(id: string) { return this.scene!.rings.find(ring => ring.objectId === id); }
@@ -247,28 +378,45 @@ export class BoardEditor {
         return key ? { kind: 'bezier', ring: s.index, key } : null;
     }
 
-    /** A press on one of several chosen elements drags them together. */
-    private memberAt(point: Point): Drag | null {
+    /**
+     * Several chosen elements drag together, by one of them or by the empty board inside their frame.
+     * An element outside the selection is still picked from inside the frame.
+     */
+    private pick(point: Point): Drag {
         const s = this.selection;
-        if (s?.kind !== 'group') return null;
-        const hit = this.scene!.rings.some(ring => s.ids.includes(ring.objectId) && ring.distanceTo(point) <= 8);
-        return hit ? { kind: 'group', ids: new Set(s.ids), last: point } : null;
+        if (s?.kind !== 'group' && s?.kind !== 'all') return this.elementAt(point) ?? this.boxFrom(point, []);
+        const ids = chosen(s);
+        const move: Drag = { kind: 'group', ids, last: point };
+        if (this.scene!.rings.some(ring => (!ids || ids.has(ring.objectId)) && ring.distanceTo(point) <= 8)) return move;
+        const other = this.elementAt(point);
+        if (other) return other;
+        const frame = bounds(this.host.level(), this.scene!, ids);
+        if (!frame || !crosses(point, point, frame, 0)) return this.boxFrom(point, []);
+        this.selection = s;
+        return move;
     }
 
-    private toggle(point: Point): void {
+    /** Returns false when there is nothing under the pointer. */
+    private toggle(point: Point): boolean {
         const before = this.selection;
-        this.elementAt(point);
+        const hit = this.elementAt(point) !== null;
         const id = this.idOf(this.selection);
-        const first = this.idOf(before);
-        const ids = before?.kind === 'group' ? [...before.ids]
-            : before?.kind === 'all' ? this.host.level().rings.map(ring => ring.id)
-                : first ? [first] : [];
+        const ids = this.chosenIds(before);
         if (id) {
             const at = ids.indexOf(id);
             if (at < 0) ids.push(id);
             else ids.splice(at, 1);
         }
         this.selection = ids.length ? { kind: 'group', ids } : null;
+        return hit;
+    }
+
+    /** The ids of the elements a selection covers. */
+    chosenIds(s = this.selection): string[] {
+        if (s?.kind === 'group') return [...s.ids];
+        if (s?.kind === 'all') return this.host.level().rings.map(ring => ring.id);
+        const id = this.idOf(s);
+        return id ? [id] : [];
     }
 
     /** The element a selection belongs to: a lock counts as its owner, a latch as its stick. */
@@ -351,6 +499,44 @@ function invalid(level: LevelData, marks: Selection[]): NonNullable<Highlight['i
 /** The ids a selection of several covers; undefined is the whole level. */
 function chosen(s: Selection): Set<string> | undefined {
     return s?.kind === 'group' ? new Set(s.ids) : undefined;
+}
+
+const between = (a: Point, b: Point): Box => ({
+    left: Math.min(a.x, b.x), right: Math.max(a.x, b.x), bottom: Math.min(a.y, b.y), top: Math.max(a.y, b.y),
+});
+
+/** Whether any of an element's band or stops lies in the box. */
+function touches(ring: Scene['rings'][number], box: Box): boolean {
+    const half = ring.thickness / 2;
+    return ring.centerlines.some(path => worldPoints(ring, [path]).some((point, i, points) =>
+        crosses(points[i - 1] ?? point, point, box, half)));
+}
+
+/** Whether the segment enters the box grown by `pad`: a straight run has points only at its ends. */
+function crosses(a: Point, b: Point, box: Box, pad: number): boolean {
+    let enter = 0, leave = 1;
+    for (const [start, step, low, high] of [
+        [a.x, b.x - a.x, box.left - pad, box.right + pad],
+        [a.y, b.y - a.y, box.bottom - pad, box.top + pad],
+    ]) {
+        if (!step) {
+            if (start < low || start > high) return false;
+            continue;
+        }
+        const first = (low - start) / step, second = (high - start) / step;
+        enter = Math.max(enter, Math.min(first, second));
+        leave = Math.min(leave, Math.max(first, second));
+    }
+    return enter <= leave;
+}
+
+function drawMarquee(context: CanvasRenderingContext2D, box: Box): void {
+    const width = box.right - box.left, height = box.top - box.bottom;
+    context.fillStyle = 'rgba(47, 128, 255, 0.15)';
+    context.fillRect(box.left, box.bottom, width, height);
+    context.strokeStyle = '#2f80ff';
+    context.lineWidth = 2;
+    context.strokeRect(box.left, box.bottom, width, height);
 }
 
 function corners({ left, right, bottom, top }: Box): Point[] {

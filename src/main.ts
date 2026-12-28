@@ -1,8 +1,9 @@
+import type { Point } from './view/camera';
 import type { LevelData } from '#game/levels/LevelData';
 import { fullCheck, validate, type Issue } from './check/validate';
 import { BoardEditor } from './edit/BoardEditor';
 import { copy, paste, type Clip } from './edit/clipboard';
-import { addRing, remove, type Selection } from './edit/elements';
+import { addRing, remove, type Selection, SKIN_NAMES } from './edit/elements';
 import { Inspector } from './edit/Inspector';
 import { LevelDocument } from './edit/LevelDocument';
 import { Playtest } from './play/Playtest';
@@ -10,7 +11,8 @@ import { renumber } from './store/levels';
 import { gameProject } from './store/server';
 import { Workspace } from './store/Workspace';
 import { bindFiles } from './ui/files';
-import { bindAddBar } from './ui/addBar';
+import { bindAddBar, TOOL_KEYS } from './ui/addBar';
+import { Placement, type Tool } from './edit/placement';
 import { dressPage } from './ui/icons';
 import { AutoPlay } from './ui/autoplay';
 import { ask, dialogOpen, tell } from './ui/dialog';
@@ -48,8 +50,8 @@ let issues: Issue[] = [];
 /** Set by Check level, until the next change. */
 let checked = false;
 let playtest: Playtest | null = null;
-/** Kept across levels, so an element can be pasted into another one. */
-let clipboard: Clip | null = null;
+/** Where the copy is kept: it outlasts a reload, and another tab of the editor can paste it. */
+const CLIPBOARD = 'level-editor.clipboard';
 let message = '';
 
 const board = new BoardEditor({
@@ -58,6 +60,7 @@ const board = new BoardEditor({
     snap: () => Number(snap.value),
     reach: () => magnet.checked ? MAGNET_PIXELS / camera.scale : 0,
     select,
+    redraw: render,
     preview: () => { board.rebuild(); check(); render(); },
     commit,
 });
@@ -155,18 +158,36 @@ function render(): void {
         if (playtest.collision) drawDot(context, playtest.collision, 14, '#ff4d4d');
     } else {
         board.draw(context);
+        placement.draw(context, doc.data);
     }
     if (ids.checked) drawLabels(context, playtest?.scene ?? board.shown, camera.scale / settings.scale);
     status();
 }
 
+/** A pipette whose tip, bottom left, is the point that picks. White under black shows on any colour. */
+const PIPETTE = 'M2 22l1-4L13 8l3 3L6 21zM12 7l5 5M15 9l3-6a2.1 2.1 0 0 1 3 3l-6 3';
+const EYEDROPPER = `url("data:image/svg+xml,${encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="none" stroke-linecap="round" stroke-linejoin="round">'
+    + `<path d="${PIPETTE}" stroke="#fff" stroke-width="4"/><path d="${PIPETTE}" stroke="#000" stroke-width="1.5"/></svg>`,
+)}") 2 22, crosshair`;
+
 function status(): void {
     const error = issues.find(issue => issue.severity === 'error')?.message;
-    const text = playtest
+    const linking = !playtest && board.linking;
+    const sampling = !playtest && board.sampling;
+    camera.canvas.style.cursor = linking ? 'crosshair' : sampling ? EYEDROPPER : '';
+    const placing = !playtest && placement.tool;
+    if (placing) camera.canvas.style.cursor = 'copy';
+    showTool(placement.tool);
+    const hint = placing ? `Click to place: ${placing}${placing === 'marker' ? '' : ` at ${placement.size}%, [ and ] resize`}. V or Esc returns to selecting.`
+        : linking ? 'Lock: click the element to hold. Esc cancels.'
+        : sampling ? 'Eyedropper: click the element whose colour to copy. Esc cancels.' : '';
+    const text = hint ? hint
+        : playtest
         ? (playtest.cleared ? `Level cleared in ${playtest.moves} moves` : `Playtest: ${playtest.moves} moves`)
         : error ?? (message || (doc.isDirty ? 'Unsaved changes' : workspace.target ? 'Saved' : 'Ready'));
     $('status').textContent = text;
-    $('status').className = !playtest && error ? 'error' : '';
+    $('status').className = !playtest && !hint && error ? 'error' : '';
     $('title').textContent = `Level ${doc.number}${doc.isDirty ? ' *' : ''}`;
     $<HTMLButtonElement>('save').hidden = $<HTMLButtonElement>('save-all').hidden = !workspace.target;
     $<HTMLButtonElement>('save').disabled = !!error || !doc.isDirty;
@@ -277,7 +298,7 @@ function copySelected(): void {
     if (playtest) return;
     const clip = copy(doc.data, board.selection);
     if (!clip) return;
-    clipboard = clip;
+    localStorage.setItem(CLIPBOARD, JSON.stringify(clip));
     message = 'Copied';
     render();
 }
@@ -293,12 +314,29 @@ function pasteClip(clip: Clip | null): void {
     commit();
 }
 
-function selectAll(): void {
+function copied(): Clip | null {
+    return JSON.parse(localStorage.getItem(CLIPBOARD) ?? 'null') as Clip | null;
+}
+
+const placement = new Placement();
+
+/** A creation tool, or with null the select tool. Either way whatever was waiting for a click ends. */
+function use(tool: Tool | null): void {
+    placement.tool = tool;
+    placement.at = null;
+    board.cancel();
     board.picking = false;
+    message = '';
+    render();
+}
+
+function selectAll(): void {
+    use(null);
     select({ kind: 'all' });
 }
 
 function pick(on: boolean): void {
+    if (on) use(null);
     board.picking = on;
     message = on ? 'Picking: click elements to add or remove them. Esc ends.' : '';
     render();
@@ -307,15 +345,7 @@ function pick(on: boolean): void {
 dressPage();
 bindPanels();
 const settings = bindSettings(() => render());
-bindAddBar($('add'), {
-    add: shape => { select(addRing(doc.data, shape)); commit(); },
-    addMarker: () => {
-        (doc.data.markers ??= []).push({ x: 0, y: 0 });
-        select({ kind: 'marker', index: doc.data.markers.length - 1 });
-        commit();
-    },
-    selectAll,
-});
+const showTool = bindAddBar($('add'), { use, selectAll });
 
 $('duplicate').onclick = () => create(true);
 $('save').onclick = () => void save([doc]);
@@ -386,6 +416,7 @@ canvas.onpointerdown = event => {
     const point = camera.toLevel(event);
     if (solution.playing) return;
     if (playtest) playtest.down(point);
+    else if (placement.tool) place(point, event.altKey);
     else board.down(point, event.shiftKey);
     render();
 };
@@ -393,11 +424,32 @@ canvas.onpointermove = event => {
     const point = camera.toLevel(event);
     if (solution.playing) return;
     if (playtest) playtest.move(point);
-    else board.move(point, event.altKey);
+    else if (placement.tool) {
+        follow(point, event.altKey);
+        render();
+    } else board.move(point, event.altKey);
 };
 canvas.onpointerup = canvas.onpointercancel = () => {
     if (playtest) { playtest.up(); render(); } else board.up();
 };
+
+canvas.onpointerleave = () => {
+    if (!placement.at) return;
+    placement.at = null;
+    render();
+};
+
+function follow(point: Point, free: boolean): void {
+    const reach = free || !magnet.checked ? 0 : MAGNET_PIXELS / camera.scale;
+    placement.follow(point, doc.data, board.shown, reach, Number(snap.value));
+}
+
+function place(point: Point, free: boolean): void {
+    follow(point, free);
+    const placed = placement.place(doc.data);
+    commit();
+    select(placed);
+}
 
 /** Which way each arrow key moves the selection; level y is up. */
 const ARROWS: Record<string, [number, number]> = {
@@ -419,7 +471,7 @@ window.addEventListener('keydown', event => {
         if (key === 'y') { event.preventDefault(); step('redo'); }
         if (key === 'a' && !playtest) { event.preventDefault(); selectAll(); }
         if (key === 'c') copySelected();
-        if (key === 'v') { event.preventDefault(); pasteClip(clipboard); }
+        if (key === 'v') { event.preventDefault(); pasteClip(copied()); }
         // The browser would open its downloads.
         if (key === 'j') { event.preventDefault(); pasteClip(copy(doc.data, board.selection)); }
         return;
@@ -431,13 +483,40 @@ window.addEventListener('keydown', event => {
         board.nudge(arrow[0] * step, arrow[1] * step);
     }
     if (key === 'a' && event.shiftKey && !playtest) pick(!board.picking);
-    if (key === 'escape') { pick(false); select(null); }
-    if (key === 'a' && !event.shiftKey) autoPlay.toggle();
+    if (key === 'escape') { use(null); select(null); }
+    if (key === 'v') use(null);
     if (key === '?') shortcuts.showModal();
-    if (key === 'p') play();
+    if (key === 'l' && !playtest) {
+        placement.tool = null;
+        const refused = board.link();
+        message = refused ?? '';
+        if (refused) void tell('Cannot connect a lock', refused);
+        render();
+    }
+    // A number takes a creation tool; with Shift it picks a skin, and [ and ] step through them.
+    // Read from the key's place, as Shift turns the digit into a symbol.
+    const digit = /^(?:Digit|Numpad)([1-9])$/.exec(event.code)?.[1];
+    const tool = digit && !event.shiftKey ? TOOL_KEYS[digit] : undefined;
+    if (tool && !playtest) use(tool);
+    const turn = key === '[' ? -1 : key === ']' ? 1 : 0;
+    const count = SKIN_NAMES.length, current = board.skin;
+    // With a creation tool in hand they size what is about to be placed instead.
+    if (turn && placement.tool && !playtest) {
+        placement.resize(turn);
+        return render();
+    }
+    const skin = turn && current ? (current - 1 + turn + count) % count + 1 : event.shiftKey ? Number(digit) : 0;
+    if (skin >= 1 && skin <= count && !playtest && board.paint(skin)) commit();
     if (key === 'm') magnet.checked = !magnet.checked;
     if (key === 's') scale.click();
-    if (key === 'i') ids.click();
+    if (key === 'i' && event.shiftKey) ids.click();
+    if (key === 'i' && !event.shiftKey && !playtest) {
+        placement.tool = null;
+        const refused = board.sample();
+        message = '';
+        if (refused) void tell('Cannot copy a colour', refused);
+        render();
+    }
     if (key === 'r' && playtest) play(true);
     if (key === 'delete' || key === 'backspace') deleteSelected();
 });

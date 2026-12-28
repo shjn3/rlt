@@ -36,6 +36,7 @@ function scaleRing(ring: RingDefinition, factor: number): void {
     const size = (value: number) => round(value * factor);
     const point = ({ x, y }: PointData) => ({ x: size(x), y: size(y) });
     const { shape } = ring;
+    ring.thickness = size(ring.thickness ?? GameSettings.ring.thickness);
     if (shape === 'circle' || shape === 'arc') {
         ring.radiusX = size(ring.radiusX ?? 180);
         if (ring.radiusY !== undefined) ring.radiusY = size(ring.radiusY);
@@ -68,7 +69,7 @@ function place(level: LevelData, map: (point: PointData) => PointData, ids?: Set
     if (!ids && level.markers) level.markers = level.markers.map(map);
 }
 
-/** Resizes the chosen elements about `center`. Band thickness stays as it is. */
+/** Resizes the chosen elements about `center`. Band thickness goes with them. */
 export function scaleLevel(level: LevelData, factor: number, center: PointData, ids?: Set<string>): void {
     for (const ring of level.rings) {
         if (ids && !ids.has(ring.id)) continue;

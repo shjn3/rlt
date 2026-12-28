@@ -38,9 +38,9 @@
                 <button id="open-random" data-icon="dice">Random level</button>
             </div>
             <div class="group">
-                <button id="play" data-icon="play" data-key="P">Playtest</button>
+                <button id="play" data-icon="play">Playtest</button>
                 <button id="restart" data-icon="restart" data-key="R" hidden>Restart</button>
-                <button id="auto" data-icon="forward" data-key="A">Auto play</button>
+                <button id="auto" data-icon="forward">Auto play</button>
             </div>
             <span id="status"></span>
         </div>
@@ -69,7 +69,7 @@
         <canvas id="board"></canvas>
         <div id="view-bar">
             <label><input type="checkbox" id="magnet" checked> Magnet <kbd>M</kbd></label>
-            <label><input type="checkbox" id="ids" checked> IDs <kbd>I</kbd></label>
+            <label><input type="checkbox" id="ids" checked> IDs <kbd>Shift+I</kbd></label>
             <label><input type="checkbox" id="scale"> Scale <kbd>S</kbd></label>
             <label>Grid
                 <select id="snap">
@@ -129,6 +129,8 @@
         <dl>
             <dt>Click</dt><dd>Select an element</dd>
             <dt>Drag</dt><dd>Move it; drag the blue dot to turn it</dd>
+            <dt>Drag empty board</dt><dd>Select what the box touches; with Shift, add to the selection</dd>
+            <dt>Drag inside a frame</dt><dd>Move the selection</dd>
             <dt>Shift + click</dt><dd>Add or remove an element from the selection</dd>
             <dt>Drag a frame corner</dt><dd>Scale the selection (one element needs scale mode)</dd>
             <dt>Alt + drag</dt><dd>Move without the magnet</dd>
@@ -140,6 +142,12 @@
             <dt>Ctrl + Z</dt><dd>Undo</dd>
             <dt>Ctrl + Y, Ctrl + Shift + Z</dt><dd>Redo</dd>
             <dt>Ctrl + S</dt><dd>Save</dd>
+            <dt>1, 2, 3, 4</dt><dd>Creation tool: arc, line, circle, L-stick</dd>
+            <dt>Shift + 1 to 6</dt><dd>Colour the selected elements: orange, cyan, green, blue, purple, red</dd>
+            <dt>[ and ]</dt><dd>Previous or next colour; with a creation tool, smaller or bigger</dd>
+            <dt>I, then click</dt><dd>Eyedropper: give the selection the clicked element's colour</dd>
+            <dt>L, then click</dt><dd>Lock the selected element onto the clicked one</dd>
+            <dt>V</dt><dd>Select tool. A creation button holds its element: click the board to place it</dd>
             <dt>Ctrl + A</dt><dd>Select all</dd>
             <dt>Shift + A</dt><dd>Pick several by clicking</dd>
             <dt>Esc</dt><dd>Clear the selection</dd>
@@ -149,15 +157,13 @@
             <dt>Delete</dt><dd>Remove the selection</dd>
             <dt>M</dt><dd>Magnet on or off</dd>
             <dt>S</dt><dd>Scale mode on or off</dd>
-            <dt>I</dt><dd>Show or hide element ids</dd>
+            <dt>Shift + I</dt><dd>Show or hide element ids</dd>
         </dl>
         <h3>View and play</h3>
         <dl>
             <dt>+ and -</dt><dd>Zoom in and out</dd>
             <dt>0</dt><dd>Fit the screen</dd>
-            <dt>P</dt><dd>Playtest, or stop</dd>
             <dt>R</dt><dd>Restart the playtest</dd>
-            <dt>A</dt><dd>Auto play, or stop</dd>
             <dt>?</dt><dd>This list</dd>
         </dl>
     </dialog>

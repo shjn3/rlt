@@ -3,7 +3,10 @@ import type { LevelData, RingDefinition } from '#game/levels/LevelData';
 import { centerOf, bounds, scaleLevel } from './scale';
 import { buildScene } from '../game/scene';
 import { fitLatches, seatLatch, turnStick } from './sticks';
-import { addLatch, addLock, addStop, changeShape, hasStops, isStick, lockAngle, moveRing, remove, renameRing, SHAPES, type Selection } from './elements';
+import { addLatch, addLock, addStop, changeShape, hasStops, isStick, lockAngle, moveRing, remove, renameRing, SHAPES, SKIN_NAMES, type Selection } from './elements';
+import { align, distribute, type Edge } from './align';
+import { equalizeHands, handLength } from './hands';
+import { icon, type IconName } from '../ui/icons';
 
 export interface InspectorHost {
     level(): LevelData;
@@ -70,6 +73,8 @@ export class Inspector {
         };
         this.title(selection.kind === 'group' ? `${selection.ids.length} selected` : 'All elements');
         if (selection.kind === 'group') this.note(selection.ids.join(', '));
+        this.aligning(selection);
+        this.hands(selection);
         this.number('scale %', 100, value => {
             resize(value ?? 100);
             this.host.select(selection);
@@ -80,7 +85,49 @@ export class Inspector {
                 this.apply(selection);
             });
         }
-        this.note('Drag a corner of the frame to scale. Arrow keys move them. Thickness stays the same.');
+        this.note('Drag a corner of the frame to scale. Arrow keys move them.');
+    }
+
+    /** One length for the hands of the locks between the selected circles and arcs. */
+    private hands(selection: Extract<Selection, { kind: 'all' | 'group' }>): void {
+        const level = this.host.level();
+        const ids = new Set(selection.kind === 'group' ? selection.ids : level.rings.map(ring => ring.id));
+        const average = handLength(level, ids);
+        if (average === null) return;
+        this.number('lock hand length', average, value => {
+            if (value) equalizeHands(level, ids, value);
+            this.host.select(selection);
+        });
+        this.button('Equal lock hands', () => {
+            equalizeHands(level, ids, average);
+            this.apply(selection);
+        });
+    }
+
+    /** Photoshop's align and distribute buttons. */
+    private aligning(selection: Extract<Selection, { kind: 'all' | 'group' }>): void {
+        const level = this.host.level();
+        const ids = selection.kind === 'group' ? selection.ids : level.rings.map(ring => ring.id);
+        const row = document.createElement('div');
+        row.className = 'align';
+        const add = (name: IconName, hint: string, needs: number, action: () => void) => {
+            const button = document.createElement('button');
+            button.title = hint;
+            button.setAttribute('aria-label', hint);
+            button.disabled = ids.length < needs;
+            button.append(icon(name));
+            button.addEventListener('click', () => {
+                action();
+                this.apply(selection);
+            });
+            row.append(button);
+        };
+        const edges: [Edge, string][] = [['left', 'left edges'], ['center', 'horizontal centres'],
+            ['right', 'right edges'], ['top', 'top edges'], ['middle', 'vertical centres'], ['bottom', 'bottom edges']];
+        for (const [edge, what] of edges) add(`align-${edge}`, `Align ${what}`, 2, () => align(level, ids, edge));
+        add('distribute-x', 'Distribute horizontally (3 or more)', 3, () => distribute(level, ids, 'x'));
+        add('distribute-y', 'Distribute vertically (3 or more)', 3, () => distribute(level, ids, 'y'));
+        this.root.append(row);
     }
 
     private ring(index: number): void {
@@ -120,8 +167,8 @@ export class Inspector {
             optional('bendRadius', '44');
         }
         optional('thickness', '36');
-        this.choice('skinId', ['1', '2', '3', '4', '5'], String(ring.skinId ?? 1),
-            value => { ring.skinId = Number(value); }, ['1 orange', '2 cyan', '3 green', '4 blue', '5 purple']);
+        this.choice('skinId', SKIN_NAMES.map((_, i) => String(i + 1)), String(ring.skinId ?? 1),
+            value => { ring.skinId = Number(value); }, SKIN_NAMES.map((name, i) => `${i + 1} ${name}`));
         this.choice('rotationMode', ['drag', 'fixed', 'auto'], ring.rotationMode ?? 'drag',
             value => { ring.rotationMode = value as RingDefinition['rotationMode']; });
         if (ring.rotationMode === 'auto') {
@@ -148,7 +195,7 @@ export class Inspector {
         }
         if (hasStops(ring.shape)) this.stops(ring);
         this.note('Order matters: an earlier element is painted over a later one.');
-        this.button('Paint higher', () => this.reorder(index, index - 1));
+        this.button('Paint highest', () => this.reorder(index, 0));
         this.button('Paint lower', () => this.reorder(index, index + 1));
     }
 
@@ -182,7 +229,8 @@ export class Inspector {
     private reorder(from: number, to: number): void {
         const rings = this.host.level().rings;
         if (to < 0 || to >= rings.length) return;
-        [rings[from], rings[to]] = [rings[to], rings[from]];
+        // Moved, not swapped, so the others keep their order.
+        rings.splice(to, 0, ...rings.splice(from, 1));
         this.apply({ kind: 'ring', index: to });
     }
 

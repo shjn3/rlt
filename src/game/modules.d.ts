@@ -67,7 +67,7 @@ declare module '#game/levels/RingBuilder' {
 }
 
 declare module '#game/themes/RingSkin' {
-    export enum RingSkinId { Orange = 1, Cyan = 2, Green = 3, Blue = 4, Purple = 5 }
+    export enum RingSkinId { Orange = 1, Cyan = 2, Green = 3, Blue = 4, Purple = 5, Red = 6 }
     export function ringSkinColor(id: number): { r: number; g: number; b: number; a: number };
 }
 

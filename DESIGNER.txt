@@ -19,6 +19,8 @@ WORKING
   lines it up with other elements. A new U-stick has a latch on each leg.
 - Ctrl+A selects everything. Drag a corner of the frame to make the whole level bigger or smaller, or
   type a percentage on the right. Band thickness stays the same.
+- Drag from an empty spot to draw a box; everything it touches is selected (hold Shift to add).
+  Drag inside the blue frame to move the selection.
 - Shift+click picks several elements (or press Shift+A, then click them; Esc ends). Drag one to move
   them together, or drag a corner of the frame to scale them.
 - To resize one element, tick "Scale" (S) under the board and drag a corner of its frame.
@@ -27,7 +29,16 @@ WORKING
 - Text too small? "Settings" at the top makes the whole editor larger.
 - "Random level" at the top makes a level that can be solved, from the shapes, amounts and colours you choose.
 - "Create" on the left adds rings, sticks and markers. "Elements" lists them; click one to select it.
-  "IDs" (I) shows or hides element names.
+  "IDs" (Shift+I) shows or hides element names.
+- Quick lock: select element A, press L, click element B. A gets a lock that holds B. Esc cancels.
+- To line elements up, select two or more and use the align buttons in the panel on the right.
+- To give lock hands the same length, select the circles and arcs (or Ctrl+A), then click
+  "Equal lock hands" on the right, or type a length. The rings move to fit.
+- Keys 1, 2, 3, 4 pick the arc, line, circle and L-stick tools.
+- Shift+1 to 6 colour the selection: orange, cyan, green, blue, purple, red. [ and ] step through them.
+- Eyedropper: select elements, press I, click another element to copy its colour.
+- Pick an element under Create, then click the board to place it. Press V to go back to selecting.
+  While placing, [ makes the element smaller and ] bigger.
 - Arrow keys move the selected element by 1, or by 10 with Shift. A latch slides along its stick.
 - The mouse wheel or the - and + buttons zoom. Press 0 to fit the screen. Hold Space and drag to move
   the view.
@@ -36,10 +47,11 @@ WORKING
   Red stops saving. Yellow is advice. Each element with a problem has a red outline.
 - "Find solution" (or "Check level") lists the moves that clear the level. "Play solution" shows them
   on the board; "Stop" goes back to editing. "No solution found" is a strong hint, not proof.
-- "Auto play" (A) plays this level and then each one after it by itself. Press A again to stop.
+- "Auto play" plays this level and then each one after it by itself. Press the button again to stop.
 - "Playtest" lets you play it yourself.
 - Ctrl+J duplicates the selected element. Ctrl+C and Ctrl+V copy it, also into another level.
-  A copied ring comes without its locks; a copied stick keeps its latches.
+  Several selected elements copy together, keeping their places and the locks between them.
+  A single copied ring comes without its locks; a copied stick keeps its latches.
 - "Shortcuts" (or ?) lists every key and mouse action.
 - Ctrl+S saves the level into the folder. Ctrl+Z and Ctrl+Y undo and redo.
 

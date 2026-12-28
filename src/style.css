@@ -85,6 +85,7 @@ h4, .panel summary, #inspector::before {
 .tool, .element, .level button, nav .add { border-color: transparent; background: transparent; }
 .tool, .element { display: flex; width: 100%; margin-bottom: 2px; border-radius: 999px; text-align: left; white-space: nowrap; }
 .tool kbd { margin-left: auto; }
+.tool[aria-pressed=true] { background: var(--accent-fill); border-color: var(--accent); }
 .element .label { overflow: hidden; text-overflow: ellipsis; }
 .element.sub { width: calc(100% - 16px); margin-left: 16px; color: var(--muted); }
 .element.current, .element.current:hover:enabled,
@@ -132,6 +133,7 @@ canvas { flex: 1; min-height: 0; width: 100%; touch-action: none; }
 #inspector option { background: var(--control); }
 #inspector input[type=checkbox] { align-self: flex-start; }
 #inspector button { justify-content: center; }
+#inspector .align { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
 #inspector:has(h3 + p:last-child) { display: block; }
 
 .stat { display: flex; justify-content: space-between; padding: 1px 2px; }
