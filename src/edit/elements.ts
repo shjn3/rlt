@@ -1,6 +1,7 @@
 import type { LevelData, LockDefinition, RingDefinition, ShapeName } from '#game/levels/LevelData';
+import { buildScene } from '../game/scene';
 import type { Point } from '../view/camera';
-import { fitLatches, seatLatch } from './sticks';
+import { across, fitLatches, seatLatch } from './sticks';
 
 export type Selection =
     | { kind: 'ring'; index: number }
@@ -13,7 +14,7 @@ export type Selection =
     | null;
 
 /** The ring skins by `skinId`, from 1. */
-export const SKIN_NAMES = ['orange', 'cyan', 'green', 'blue', 'purple', 'red'];
+export const SKIN_NAMES = ['orange', 'cyan', 'green', 'blue', 'purple', 'red', 'dark green', 'dark blue'];
 
 export const SHAPES: ShapeName[] = ['circle', 'arc', 'line', 'l-stick', 'u-stick', 'bezier'];
 export const isStick = (shape: ShapeName) => shape === 'line' || shape === 'l-stick' || shape === 'u-stick';
@@ -116,17 +117,94 @@ export function worldToLocal(ring: RingDefinition, point: Point): Point {
     return { x: x * Math.cos(a) - y * Math.sin(a), y: x * Math.sin(a) + y * Math.cos(a) };
 }
 
+const isCurved = (ring: RingDefinition) => ring.shape === 'circle' || ring.shape === 'arc';
+
+/** Whether the target sits within the owner's band, so the owner's lock reaches outward from it. */
+export function isInside(owner: RingDefinition, target: RingDefinition): boolean {
+    if (!isCurved(owner)) return false;
+    const radius = owner.radiusX ?? RADIUS;
+    const apart = Math.hypot(target.position.x - owner.position.x, target.position.y - owner.position.y);
+    return apart < radius && (!isCurved(target) || (target.radiusX ?? RADIUS) < radius);
+}
+
+/** The angle of a lock at `position`: its handle runs from the target to the owner's band. */
+export function handleAngle(owner: RingDefinition, target: RingDefinition | undefined, position: Point): number {
+    if (target && isStick(target.shape)) {
+        // Square on the stick wherever it sits, rather than aimed at the owner's centre.
+        const handle = across(target, localToWorld(owner, position), owner.position);
+        // The handle runs down the lock's own y axis; written from -180 to 180.
+        const turned = (((handle + 90 - (owner.angle ?? 0)) % 360) + 360) % 360;
+        return round(turned > 180 ? turned - 360 : turned);
+    }
+    if (!target || !isInside(owner, target)) return lockAngle(position);
+    // Away from the middle of a round target, or else of the owner.
+    const from = isCurved(target) ? worldToLocal(owner, target.position) : { x: 0, y: 0 };
+    return lockAngle({ x: from.x - position.x, y: from.y - position.y });
+}
+
+/** Where a new lock sits on a target inside its owner: on the side nearest the owner's band. */
+function innerSeat(owner: RingDefinition, target: RingDefinition): Point {
+    if (!isCurved(target)) return { ...target.position };
+    let dx = target.position.x - owner.position.x, dy = target.position.y - owner.position.y;
+    if (Math.hypot(dx, dy) < 1) {
+        // Both share a centre: the middle of the target's band.
+        const middle = target.shape === 'arc'
+            ? (target.startAngle ?? 20) + (target.sweepAngle ?? 320) / 2 + (target.angle ?? 0) : 90;
+        dx = Math.cos(middle * DEG);
+        dy = Math.sin(middle * DEG);
+    }
+    const scale = (target.radiusX ?? RADIUS) / Math.hypot(dx, dy);
+    return { x: target.position.x + dx * scale, y: target.position.y + dy * scale };
+}
+
+/** How far a new lock keeps from a stick's latches, so the two do not sit on each other. */
+const CLEAR = 70;
+
+/** The point of a stick nearest `from`, clear of its latches where the stick has room. */
+function onStick(level: LevelData, stick: RingDefinition, from: Point): Point {
+    const built = buildScene({ version: 1, id: 'stick', mode: 'ring-release', rings: [stick] }).rings[0];
+    const points = built.centerlines.flatMap(path => path.slice(1).flatMap((b, i) => {
+        const a = path[i];
+        const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 5));
+        return Array.from({ length: steps + 1 }, (_, step) =>
+            localToWorld(stick, { x: a.x + (b.x - a.x) * step / steps, y: a.y + (b.y - a.y) * step / steps }));
+    }));
+    const pins = (level.singleLatches ?? []).filter(pin => pin.targetId === stick.id);
+    const free = points.filter(point =>
+        pins.every(pin => Math.hypot(point.x - pin.position.x, point.y - pin.position.y) >= CLEAR));
+    const away = (point: Point) => Math.hypot(point.x - from.x, point.y - from.y);
+    return (free.length ? free : points).reduce((best, point) => away(point) < away(best) ? point : best);
+}
+
 export function addLock(level: LevelData, ownerIndex: number, targetId: string): Selection {
     const owner = level.rings[ownerIndex];
     const target = level.rings.find(ring => ring.id === targetId)!;
     // Start where the line from the target to the owner crosses the target's band.
     const dx = owner.position.x - target.position.x, dy = owner.position.y - target.position.y;
     const reach = (target.radiusX ?? RADIUS) / (Math.hypot(dx, dy) || 1);
-    const local = worldToLocal(owner, { x: target.position.x + dx * reach, y: target.position.y + dy * reach });
+    // A stick has no band to cross: the lock goes on the part of it nearest the owner.
+    const local = worldToLocal(owner, isStick(target.shape) ? onStick(level, target, owner.position)
+        : isInside(owner, target) ? innerSeat(owner, target)
+        : { x: target.position.x + dx * reach, y: target.position.y + dy * reach });
     const position = { x: round(local.x), y: round(local.y) };
     const locks = owner.locks ??= [];
-    locks.push({ targetId, position, angle: lockAngle(position) });
-    return { kind: 'lock', ring: ownerIndex, index: locks.length - 1 };
+    locks.push({ targetId, position, angle: handleAngle(owner, target, position) });
+    return { kind: 'lock', ring: raise(level, owner), index: locks.length - 1 };
+}
+
+/**
+ * Paints an element, and so its locks, over the rest: the first in the list is painted last. Whatever
+ * holds it goes above it, so those locks stay over their targets. Returns where the element ends up.
+ */
+function raise(level: LevelData, ring: RingDefinition): number {
+    const top = [ring];
+    for (let i = 0; i < top.length; i++) {
+        top.push(...level.rings.filter(other => !top.includes(other)
+            && other.locks?.some(lock => lock.targetId === top[i].id)));
+    }
+    top.reverse();
+    level.rings = [...top, ...level.rings.filter(other => !top.includes(other))];
+    return level.rings.indexOf(ring);
 }
 
 /** Moves an element, taking a stick's latches with it. */

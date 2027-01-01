@@ -1,18 +1,18 @@
 import type { Point } from './view/camera';
 import type { LevelData } from '#game/levels/LevelData';
 import { fullCheck, validate, type Issue } from './check/validate';
-import { BoardEditor } from './edit/BoardEditor';
+import { BoardEditor, type Transform } from './edit/BoardEditor';
 import { copy, paste, type Clip } from './edit/clipboard';
-import { addRing, remove, type Selection, SKIN_NAMES } from './edit/elements';
+import { remove,type Selection, SKIN_NAMES } from './edit/elements';
 import { Inspector } from './edit/Inspector';
 import { LevelDocument } from './edit/LevelDocument';
 import { Playtest } from './play/Playtest';
 import { renumber } from './store/levels';
-import { gameProject } from './store/server';
+import { browserStorage } from './store/browser';
 import { Workspace } from './store/Workspace';
 import { bindFiles } from './ui/files';
 import { bindAddBar, TOOL_KEYS } from './ui/addBar';
-import { Placement, type Tool } from './edit/placement';
+import { Placement, type Tool, turnable } from './edit/placement';
 import { dressPage } from './ui/icons';
 import { AutoPlay } from './ui/autoplay';
 import { ask, dialogOpen, tell } from './ui/dialog';
@@ -22,6 +22,8 @@ import { SolutionPanel } from './ui/solution';
 import { showElements } from './ui/elementList';
 import { bindPanels } from './ui/panels';
 import { bindRandom } from './ui/randomDialog';
+import { shuffleColors } from './edit/shuffle';
+import { thicknessOf } from './edit/thickness';
 import { bindSettings } from './ui/settings';
 import { showStats } from './ui/stats';
 import { bindZoom } from './ui/zoom';
@@ -36,13 +38,13 @@ const snap = $<HTMLSelectElement>('snap');
 
 const magnet = $<HTMLInputElement>('magnet');
 const ids = $<HTMLInputElement>('ids');
-const scale = $<HTMLInputElement>('scale');
+const transforms = Array.from($('transform').querySelectorAll('button'));
 const HIDE_IDS = 'level-editor.ids-hidden';
 ids.checked = localStorage.getItem(HIDE_IDS) !== '1';
 /** How far away, on screen, the magnet catches. Locks and latches catch from twice as far. */
 const MAGNET_PIXELS = 50;
 // The dev server writes into the game. The packaged editor starts with no files.
-const workspace = new Workspace(import.meta.env.DEV ? gameProject : null);
+const workspace = new Workspace(browserStorage);
 
 const blank = () => new LevelDocument(1, { version: 1, id: 'level-1', mode: 'ring-release', rings: [] });
 let doc = blank();
@@ -77,6 +79,7 @@ const autoPlay = new AutoPlay({
     playtest: () => playtest,
     stop: () => { stop(); render(); },
     notify: text => { message = text; render(); },
+    apply: level => { doc.data = level; board.selection = null; commit(); },
 }, solution);
 const inspector = new Inspector($('inspector'), { level: () => doc.data, select, commit });
 
@@ -185,12 +188,12 @@ function status(): void {
     const text = hint ? hint
         : playtest
         ? (playtest.cleared ? `Level cleared in ${playtest.moves} moves` : `Playtest: ${playtest.moves} moves`)
-        : error ?? (message || (doc.isDirty ? 'Unsaved changes' : workspace.target ? 'Saved' : 'Ready'));
+        : message || (error ?? (doc.isDirty ? 'Unsaved changes' : workspace.target ? 'Saved' : 'Ready'));
     $('status').textContent = text;
-    $('status').className = !playtest && !hint && error ? 'error' : '';
+    $('status').className = text === error ? 'error' : '';
     $('title').textContent = `Level ${doc.number}${doc.isDirty ? ' *' : ''}`;
     $<HTMLButtonElement>('save').hidden = $<HTMLButtonElement>('save-all').hidden = !workspace.target;
-    $<HTMLButtonElement>('save').disabled = !!error || !doc.isDirty;
+    $<HTMLButtonElement>('save').disabled = !doc.isDirty;
     $<HTMLButtonElement>('save-all').disabled = !workspace.unsaved.length;
     $('play').querySelector('.label')!.textContent = playtest ? 'Stop' : 'Playtest';
     $('restart').hidden = !playtest;
@@ -219,8 +222,8 @@ async function open(n: number | undefined): Promise<void> {
 function create(copy: boolean): void {
     const n = workspace.next;
     const data: LevelData = copy ? structuredClone(doc.data) : { version: 1, id: '', mode: 'ring-release', rings: [] };
+    data.thickness = thicknessOf(data);
     const next = new LevelDocument(n, renumber(data, n), true);
-    if (!copy) addRing(next.data, 'circle');
     next.commit();
     workspace.add(next);
     show(next);
@@ -231,6 +234,7 @@ function useRandom(data: LevelData, replace: boolean): void {
     stop();
     const n = replace ? doc.number : workspace.next;
     renumber(data, n);
+    data.thickness = thicknessOf(data);
     board.selection = null;
     if (replace) {
         doc.data = data;
@@ -246,18 +250,16 @@ function useRandom(data: LevelData, replace: boolean): void {
 async function save(documents: LevelDocument[]): Promise<void> {
     if (!workspace.target) return $('download').click();
     let saved = 0;
-    const skipped: number[] = [];
+    const invalid: number[] = [];
     try {
         for (const item of documents) {
             if (!item.isDirty) continue;
-            if (validate(item.data, item.number).some(issue => issue.severity === 'error')) skipped.push(item.number);
-            else {
-                await workspace.save(item);
-                saved++;
-            }
+            await workspace.save(item);
+            saved++;
+            if (validate(item.data, item.number).some(issue => issue.severity === 'error')) invalid.push(item.number);
         }
         message = `Saved ${saved} to ${workspace.target.name}`
-            + (skipped.length ? `. Not saved, fix the errors first: level ${skipped.join(', ')}` : '');
+            + (invalid.length ? `. Saved with errors: level ${invalid.join(', ')}` : '');
     } catch (error) {
         message = 'Save failed: ' + (error as Error).message;
     }
@@ -348,6 +350,11 @@ const settings = bindSettings(() => render());
 const showTool = bindAddBar($('add'), { use, selectAll });
 
 $('duplicate').onclick = () => create(true);
+$('shuffle-colors').onclick = () => {
+    stop();
+    shuffleColors(doc.data);
+    commit();
+};
 $('save').onclick = () => void save([doc]);
 $('save-all').onclick = () => void save(workspace.unsaved);
 function checkLevel(): void {
@@ -382,11 +389,17 @@ $('restart').onclick = () => play(true);
 // Left focused, these would swallow the shortcuts.
 snap.onchange = () => { snap.blur(); render(); };
 magnet.onchange = () => magnet.blur();
-scale.onchange = () => {
-    board.scaling = scale.checked;
-    scale.blur();
+function transform(mode: Transform): void {
+    board.mode = mode;
+    for (const button of transforms) button.setAttribute('aria-pressed', String(button.dataset.mode === mode));
     render();
-};
+}
+for (const button of transforms) {
+    button.onclick = () => {
+        transform(button.dataset.mode as Transform);
+        button.blur();
+    };
+}
 ids.onchange = () => {
     localStorage.setItem(HIDE_IDS, ids.checked ? '0' : '1');
     ids.blur();
@@ -427,7 +440,7 @@ canvas.onpointermove = event => {
     else if (placement.tool) {
         follow(point, event.altKey);
         render();
-    } else board.move(point, event.altKey);
+    } else board.move(point, event.altKey, event.shiftKey);
 };
 canvas.onpointerup = canvas.onpointercancel = () => {
     if (playtest) { playtest.up(); render(); } else board.up();
@@ -508,7 +521,10 @@ window.addEventListener('keydown', event => {
     const skin = turn && current ? (current - 1 + turn + count) % count + 1 : event.shiftKey ? Number(digit) : 0;
     if (skin >= 1 && skin <= count && !playtest && board.paint(skin)) commit();
     if (key === 'm') magnet.checked = !magnet.checked;
-    if (key === 's') scale.click();
+    if (key === 'w') transform('move');
+    if (key === 'e') transform('rotate');
+    // Pressed again it goes back to moving.
+    if (key === 's') transform(board.mode === 'scale' ? 'move' : 'scale');
     if (key === 'i' && event.shiftKey) ids.click();
     if (key === 'i' && !event.shiftKey && !playtest) {
         placement.tool = null;
@@ -518,6 +534,11 @@ window.addEventListener('keydown', event => {
         render();
     }
     if (key === 'r' && playtest) play(true);
+    // Turns the arc or stick about to be placed: R anticlockwise, T clockwise.
+    if ((key === 'r' || key === 't') && !playtest && turnable(placement.tool)) {
+        placement.turn(key === 'r' ? 1 : -1);
+        render();
+    }
     if (key === 'delete' || key === 'backspace') deleteSelected();
 });
 // A held arrow key makes one undo step.
@@ -531,13 +552,13 @@ new ResizeObserver(() => requestAnimationFrame(render)).observe(canvas);
 
 async function start(): Promise<void> {
     refresh();
-    if (!workspace.target) {
-        message = 'Open your levels folder, import level files, or start a new level';
-        return render();
-    }
-    await workspace.use(workspace.target);
+    await workspace.use(browserStorage);
     const wanted = Number(new URLSearchParams(location.search).get('level'));
     await open(workspace.numbers.includes(wanted) ? wanted : workspace.numbers[0]);
+    if (!workspace.numbers.length) {
+        message = 'Open your levels folder, import level files, or start a new level';
+        render();
+    }
 }
 
 void start().catch(error => { $('status').textContent = 'Could not load levels: ' + (error as Error).message; });

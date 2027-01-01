@@ -1,12 +1,14 @@
 import { GameSettings } from '#game/config/GameSettings';
-import type { LevelData, RingDefinition } from '#game/levels/LevelData';
+import type { LevelData, LockDefinition, RingDefinition } from '#game/levels/LevelData';
 import { centerOf, bounds, scaleLevel } from './scale';
 import { buildScene } from '../game/scene';
 import { fitLatches, seatLatch, turnStick } from './sticks';
-import { addLatch, addLock, addStop, changeShape, hasStops, isStick, lockAngle, moveRing, remove, renameRing, SHAPES, SKIN_NAMES, type Selection } from './elements';
+import { addLatch, addLock, addStop, changeShape, hasStops, handleAngle, isStick, moveRing, remove, renameRing, SHAPES, SKIN_NAMES, type Selection } from './elements';
 import { align, distribute, type Edge } from './align';
 import { equalizeHands, handLength } from './hands';
-import { icon, type IconName } from '../ui/icons';
+import { mirrorCopy } from './mirror';
+import { thicknessOf } from './thickness';
+import { dress, icon, type IconName } from '../ui/icons';
 
 export interface InspectorHost {
     level(): LevelData;
@@ -31,8 +33,8 @@ export class Inspector {
             const lock = level.rings[selection.ring].locks![selection.index];
             this.title(`Lock on ${level.rings[selection.ring].id}`);
             this.choice('holds', this.others(selection.ring), lock.targetId, value => { lock.targetId = value; });
-            this.number('x (owner local)', lock.position.x, value => this.moveLock(lock, value!, lock.position.y));
-            this.number('y (owner local)', lock.position.y, value => this.moveLock(lock, lock.position.x, value!));
+            this.number('x (owner local)', lock.position.x, value => this.moveLock(level.rings[selection.ring], lock, value!, lock.position.y));
+            this.number('y (owner local)', lock.position.y, value => this.moveLock(level.rings[selection.ring], lock, lock.position.x, value!));
             this.number('angle', lock.angle, value => { lock.angle = value ?? 0; });
         } else if (selection?.kind === 'latch' && level.singleLatches?.[selection.index]) {
             const pin = level.singleLatches[selection.index];
@@ -54,13 +56,24 @@ export class Inspector {
             this.several(selection);
         } else {
             this.title('Nothing selected');
-            this.note('Click an element on the board. Drag to move it; drag the blue dot to turn it.');
+            this.note('Click an element on the board. Drag to move it; use Move, Rotate and Scale under the board.');
+            this.title('Level');
+            this.thickness();
             return;
         }
         this.button('Delete', () => {
             remove(level, selection);
             this.host.select(null);
             this.host.commit();
+        });
+    }
+
+    /** One band width for the whole level, so it reads the same whatever is selected. */
+    private thickness(): void {
+        const level = this.host.level();
+        this.number('thickness (level)', thicknessOf(level), value => {
+            if (value !== undefined) level.thickness = Math.max(8, Math.min(60, Math.round(value)));
+            this.host.select(this.selected);
         });
     }
 
@@ -74,6 +87,7 @@ export class Inspector {
         this.title(selection.kind === 'group' ? `${selection.ids.length} selected` : 'All elements');
         if (selection.kind === 'group') this.note(selection.ids.join(', '));
         this.aligning(selection);
+        this.mirroring(selection.kind === 'group' ? selection.ids : level.rings.map(ring => ring.id));
         this.hands(selection);
         this.number('scale %', 100, value => {
             resize(value ?? 100);
@@ -86,6 +100,15 @@ export class Inspector {
             });
         }
         this.note('Drag a corner of the frame to scale. Arrow keys move them.');
+    }
+
+    /** Copies the elements, reflected across a line. */
+    private mirroring(ids: string[]): void {
+        const level = this.host.level();
+        for (const line of ['vertical', 'horizontal'] as const) {
+            const button = this.button(`Mirror copy: ${line} line`, () => this.apply(mirrorCopy(level, ids, line)));
+            dress(button, `mirror-${line}`, button.textContent!);
+        }
     }
 
     /** One length for the hands of the locks between the selected circles and arcs. */
@@ -164,9 +187,9 @@ export class Inspector {
         if (isStick(ring.shape)) optional('length', '360');
         if (ring.shape === 'l-stick' || ring.shape === 'u-stick') {
             optional('legLength', '120');
+            if (ring.shape === 'u-stick') optional('rightLegLength', 'legLength');
             optional('bendRadius', '44');
         }
-        optional('thickness', '36');
         this.choice('skinId', SKIN_NAMES.map((_, i) => String(i + 1)), String(ring.skinId ?? 1),
             value => { ring.skinId = Number(value); }, SKIN_NAMES.map((name, i) => `${i + 1} ${name}`));
         this.choice('rotationMode', ['drag', 'fixed', 'auto'], ring.rotationMode ?? 'drag',
@@ -178,6 +201,7 @@ export class Inspector {
         optional('minAngle', 'none');
         optional('maxAngle', 'none');
         optional('snapStep', '0');
+        this.thickness();
         this.check('solid', ring.solid ?? true, value => { ring.solid = value; });
         this.check('stopAtPins', ring.stopAtPins ?? false, value => {
             if (value) ring.stopAtPins = true;
@@ -194,6 +218,7 @@ export class Inspector {
             }
         }
         if (hasStops(ring.shape)) this.stops(ring);
+        this.mirroring([ring.id]);
         this.note('Order matters: an earlier element is painted over a later one.');
         this.button('Paint highest', () => this.reorder(index, 0));
         this.button('Paint lower', () => this.reorder(index, index + 1));
@@ -239,9 +264,9 @@ export class Inspector {
         this.host.commit();
     }
 
-    private moveLock(lock: { position: { x: number; y: number }; angle: number }, x: number, y: number): void {
+    private moveLock(owner: RingDefinition, lock: LockDefinition, x: number, y: number): void {
         lock.position = { x: x || 0, y: y || 0 };
-        lock.angle = lockAngle(lock.position);
+        lock.angle = handleAngle(owner, this.host.level().rings.find(ring => ring.id === lock.targetId), lock.position);
     }
 
     private others(index: number): string[] {
@@ -258,8 +283,10 @@ export class Inspector {
         return element;
     }
 
-    private button(text: string, action: () => void): void {
-        this.append('button', text).addEventListener('click', action);
+    private button(text: string, action: () => void): HTMLElement {
+        const button = this.append('button', text);
+        button.addEventListener('click', action);
+        return button;
     }
 
     private row(name: string, field: Field, change: () => void): void {

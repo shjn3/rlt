@@ -3,7 +3,7 @@ import type { RingObject } from '#game/RingObject';
 import { isRound, worldPoints } from '../check/validate';
 import type { Scene } from '../game/scene';
 import type { Point } from '../view/camera';
-import { localToWorld, round } from './elements';
+import { isInside, localToWorld, round } from './elements';
 
 /** A line shown while something is caught by the magnet. */
 export interface Guide { from: Point; to: Point }
@@ -72,7 +72,8 @@ export function contact(wanted: Point, level: LevelData, scene: Scene, index: nu
             if (!carried && lock.targetId !== moving.id) continue;
             const band = scene.rings.find(ring => ring.objectId === (carried ? lock.targetId : moving.id));
             const length = Math.hypot(lock.position.x, lock.position.y);
-            if (!band || !isRound(band) || !length) continue;
+            const held = level.rings.find(ring => ring.id === lock.targetId);
+            if (!band || !isRound(band) || !length || (held && isInside(owner, held))) continue;
             const at = localToWorld(owner, lock.position);
             // From the owner's centre out to the lock, as a unit vector.
             const n = { x: (at.x - owner.position.x) / length, y: (at.y - owner.position.y) / length };
@@ -95,7 +96,8 @@ export function contact(wanted: Point, level: LevelData, scene: Scene, index: nu
 /** For a dragged lock: the one place on a round target where its band crosses the lock squarely. */
 export function seat(point: Point, owner: Point, target: RingObject, reach: number): Snapped | null {
     const caught = onBand(point, target, reach);
-    if (!caught || !isRound(target)) return caught;
+    if (!caught) return caught;
+    if (!isRound(target)) return squareOn(point, owner, target, reach) ?? caught;
     const centre = target.node.position;
     const distance = Math.hypot(owner.x - centre.x, owner.y - centre.y);
     if (!distance) return caught;
@@ -105,6 +107,22 @@ export function seat(point: Point, owner: Point, target: RingObject, reach: numb
         y: round(centre.y + (owner.y - centre.y) * scale),
     };
     return { point: at, guides: [{ from: centre, to: at }] };
+}
+
+/** The place on a stick's straight edge level with the owner's centre, when the pointer is near it. */
+function squareOn(point: Point, owner: Point, target: RingObject, reach: number): Snapped | null {
+    const path = worldPoints(target, target.bandPaths);
+    for (let i = 1; i < path.length; i++) {
+        const a = path[i - 1], b = path[i];
+        const vx = b.x - a.x, vy = b.y - a.y, length = vx * vx + vy * vy;
+        // The short pieces of a bend are no place for a lock.
+        if (length < 400) continue;
+        const t = ((owner.x - a.x) * vx + (owner.y - a.y) * vy) / length;
+        if (t < 0 || t > 1) continue;
+        const at = { x: round(a.x + vx * t), y: round(a.y + vy * t) };
+        if (Math.hypot(point.x - at.x, point.y - at.y) < reach) return { point: at, guides: [{ from: owner, to: at }] };
+    }
+    return null;
 }
 
 /** Catches the point on an element's band, for locks and latches. */

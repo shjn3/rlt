@@ -1,5 +1,5 @@
 import type { LevelData, LockDefinition, PointData, RingDefinition } from '#game/levels/LevelData';
-import { freeId, isStick, lockAngle, round, type Selection } from './elements';
+import { freeId, handleAngle, isStick, round, type Selection } from './elements';
 import { seatLatch } from './sticks';
 
 /** A copy of one element or several, independent of the level it came from. */
@@ -85,7 +85,7 @@ export function paste(level: LevelData, clip: Clip, selection: Selection): Selec
     const locks = owner.locks ??= [];
     const position = { ...clip.lock.position };
     while (locks.some(lock => lock.position.x === position.x && lock.position.y === position.y)) position.y -= STEP;
-    locks.push({ targetId: clip.lock.targetId, position, angle: lockAngle(position) });
+    locks.push({ targetId: clip.lock.targetId, position, angle: handleAngle(owner, level.rings.find(ring => ring.id === clip.lock.targetId), position) });
     return { kind: 'lock', ring: level.rings.indexOf(owner), index: locks.length - 1 };
 }
 

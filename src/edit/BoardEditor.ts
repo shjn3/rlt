@@ -1,28 +1,35 @@
+import { thicknessOf } from './thickness';
+import { GameSettings } from '#game/config/GameSettings';
 import type { LevelData, PointData, RingDefinition } from '#game/levels/LevelData';
 import { worldPoints } from '../check/validate';
 import { buildScene, locksOf, type Scene } from '../game/scene';
 import type { Point } from '../view/camera';
 import { drawDot, drawScene, type Highlight } from '../view/draw';
-import { addLock, isStick, localToWorld, lockAngle, moveRing, round, worldToLocal, type Selection } from './elements';
+import { addLock, handleAngle, isInside, isStick, localToWorld, moveRing, round, worldToLocal, type Selection } from './elements';
 import { bounds, centerOf, moveLevel, scaleLevel, type Box } from './scale';
-import { latchStop, seatLatch, turnStick } from './sticks';
-import { anchors, contact, magnet, onGrid, seat, targets, type Guide, type Snapped } from './snap';
+import { latchStop, pullStickEnd, seatLatch, stickEnds, turnStick, type StickEnd } from './sticks';
+import { anchors, contact, magnet, onGrid, seat, targets, type Guide, type Snapped, onBand } from './snap';
 
 const BEZIER = ['curveStart', 'control1', 'control2', 'curveEnd'] as const;
 
 type Drag =
     | { kind: 'move'; point: PointData; offset: Point }
     | { kind: 'latch'; index: number; offset: Point }
-    | { kind: 'ring'; ring: number; offset: Point }
+    | { kind: 'ring'; ring: number; offset: Point; axis?: 'x' | 'y' }
     | { kind: 'turn'; ring: number; offset: number }
     | { kind: 'bezier'; ring: number; key: typeof BEZIER[number] }
     | { kind: 'stop'; ring: number; index: number }
+    /** Pulling a stick's end, always from the level as it was, so Shift can change midway. */
+    | { kind: 'end'; ring: number; end: StickEnd; from: LevelData }
     | { kind: 'lock'; ring: number; index: number }
     /** Resizing elements, always from the level as it was when the corner was taken. */
     | { kind: 'scale'; from: LevelData; center: Point; distance: number; ids?: Set<string> }
     | { kind: 'group'; ids?: Set<string>; last: Point }
     /** A box drawn from empty board; what it touches is added to `base`. */
     | { kind: 'box'; from: Point; to: Point; base: string[]; moved: boolean };
+
+/** What the handles of a selected element do. Dragging its band moves it in any of them. */
+export type Transform = 'move' | 'rotate' | 'scale';
 
 export interface BoardHost {
     level(): LevelData;
@@ -44,8 +51,7 @@ export class BoardEditor {
     selection: Selection = null;
     /** While on, a plain click adds or removes elements, as Shift+click does. */
     picking = false;
-    /** While on, a selected element shows corners that resize it, in place of the turn dot. */
-    scaling = false;
+    mode: Transform = 'move';
     private drag: Drag | null = null;
     private guides: Guide[] = [];
     private scene: Scene | null = null;
@@ -130,14 +136,20 @@ export class BoardEditor {
         if (box) drawBox(context, box);
         if (s?.kind !== 'ring' || !level.rings[s.index]) return;
         const ring = level.rings[s.index];
-        if (this.scaling) {
+        if (this.mode === 'scale') {
             const frame = bounds(level, this.scene!, new Set([ring.id]));
             if (frame) drawBox(context, frame);
             drawDot(context, ring.position, 10, '#fff');
+            for (const { at } of stickEnds(ring)) drawDot(context, at, 14, '#ffc544');
             return;
         }
         drawDot(context, ring.position, 10, '#fff');
-        drawDot(context, this.turnHandle(s.index), 18, '#00ebff');
+        if (this.mode === 'rotate') {
+            drawTurnRing(context, ring.position, this.turnRadius(ring));
+            drawDot(context, this.turnHandle(s.index), 18, '#00ebff');
+        } else {
+            for (const { axis, tip, color } of this.arrows(ring)) drawArrow(context, ring.position, tip, axis, color);
+        }
         for (const tip of this.stopTips(ring)) drawDot(context, tip, 14, '#fff');
         if (ring.shape !== 'bezier') return;
         for (const key of BEZIER) if (ring[key]) drawDot(context, localToWorld(ring, ring[key]), 14, '#fff');
@@ -155,8 +167,8 @@ export class BoardEditor {
         this.host.select(this.selection);
     }
 
-    /** `free` holds the magnet off for this movement. */
-    move(point: Point, free = false): void {
+    /** `free` holds the magnet off for this movement; `oneSide` widens a stick on the pulled side only. */
+    move(point: Point, free = false, oneSide = false): void {
         if (this.linking) {
             this.from!.pointer = point;
             return this.host.redraw();
@@ -201,7 +213,9 @@ export class BoardEditor {
             // Keeping a lock on its band matters more than lining centres up.
             const next = take((reach ? contact(wanted, level, this.scene!, drag.ring, reach * 2) : null)
                 ?? magnet(wanted, own, targets(level, this.scene!, ring.id), reach, grid));
-            moveRing(level, drag.ring, next.x, next.y);
+            // An arrow holds the element to its axis.
+            moveRing(level, drag.ring, drag.axis === 'y' ? ring.position.x : next.x,
+                drag.axis === 'x' ? ring.position.y : next.y);
         } else if (drag.kind === 'turn') {
             const ring = level.rings[drag.ring];
             const raw = Math.atan2(point.y - ring.position.y, point.x - ring.position.x) * 180 / Math.PI - drag.offset;
@@ -234,17 +248,34 @@ export class BoardEditor {
             // Dragged inside the band, it points inward.
             if (Math.hypot(local.x / radiusX, local.y / radiusY) < 1) stop.inward = true;
             else delete stop.inward;
+            // Its distance from the band's centre line is its length.
+            const radians = stop.angle * Math.PI / 180;
+            const band = Math.hypot(radiusX * Math.cos(radians), radiusY * Math.sin(radians));
+            const pulled = Math.abs(Math.hypot(local.x, local.y) - band);
+            const usual = GameSettings.ring.stopLength;
+            // Never so short that the band hides it.
+            const shortest = thicknessOf(level) / 2 + 8;
+            const length = reach && Math.abs(pulled - usual) < 8 ? usual
+                : Math.max(shortest, Math.min(200, Math.round(pulled / step) * step));
+            if (length === usual) delete stop.length;
+            else stop.length = round(length);
+        } else if (drag.kind === 'end') {
+            Object.assign(level, structuredClone(drag.from));
+            pullStickEnd(level, level.rings[drag.ring], drag.end, point, grid ? 5 : 1, oneSide);
         } else if (drag.kind === 'bezier') {
             level.rings[drag.ring][drag.key] = onGrid(worldToLocal(level.rings[drag.ring], point), grid);
         } else {
             const ring = level.rings[drag.ring];
             const lock = ring.locks![drag.index];
             const target = this.built(lock.targetId);
-            const caught = target && reach ? seat(point, ring.position, target, reach * 2) : null;
+            const held = level.rings.find(item => item.id === lock.targetId);
+            // Inside its owner a lock can sit anywhere on its target's band.
+            const caught = !target || !reach ? null : held && isInside(ring, held)
+                ? onBand(point, target, reach * 2) : seat(point, ring.position, target, reach * 2);
             if (caught) this.guides = caught.guides;
             const local = worldToLocal(ring, caught ? caught.point : point);
             const position = caught ? { x: round(local.x), y: round(local.y) } : onGrid(local, grid);
-            Object.assign(lock, { position, angle: lockAngle(position) });
+            Object.assign(lock, { position, angle: handleAngle(ring, held, position) });
         }
         this.host.preview();
     }
@@ -286,7 +317,7 @@ export class BoardEditor {
             const lock = ring.locks![s.index];
             const position = worldToLocal(ring, by(localToWorld(ring, lock.position)));
             lock.position = { x: round(position.x), y: round(position.y) };
-            lock.angle = lockAngle(lock.position);
+            lock.angle = handleAngle(ring, level.rings.find(item => item.id === lock.targetId), lock.position);
         }
         this.host.preview();
     }
@@ -348,8 +379,21 @@ export class BoardEditor {
 
     private turnHandle(index: number): Point {
         const ring = this.host.level().rings[index];
-        const built = this.scene!.rings.find(item => item.objectId === ring.id);
-        return localToWorld(ring, { x: 0, y: (built?.bandReach ?? 100) + 46 });
+        return localToWorld(ring, { x: 0, y: this.turnRadius(ring) });
+    }
+
+    /** Where the turn dot and the arrow heads sit: clear of the element. */
+    private turnRadius(ring: RingDefinition): number {
+        return (this.built(ring.id)?.bandReach ?? 100) + 46;
+    }
+
+    /** The move arrows, along the level's axes however the element is turned. */
+    private arrows(ring: RingDefinition) {
+        const { x, y } = ring.position, reach = this.turnRadius(ring);
+        return [
+            { axis: 'x' as const, tip: { x: x + reach, y }, color: '#ff4d4d' },
+            { axis: 'y' as const, tip: { x, y: y + reach }, color: '#2fbf4a' },
+        ];
     }
 
     /** The far end of each stop pin; dragging one moves its stop round the ring. */
@@ -365,17 +409,33 @@ export class BoardEditor {
         if (s?.kind !== 'ring') return null;
         const ring = this.host.level().rings[s.index];
         if (!ring) return null;
-        if (this.scaling) return this.cornerAt(point, new Set([ring.id]), ring.position);
         const near = (other: Point) => Math.hypot(point.x - other.x, point.y - other.y) < 26;
-        if (near(this.turnHandle(s.index))) {
-            const angle = Math.atan2(point.y - ring.position.y, point.x - ring.position.x) * 180 / Math.PI;
-            return { kind: 'turn', ring: s.index, offset: angle - (ring.angle ?? 0) };
+        if (this.mode === 'scale') {
+            // One end of a bent stick comes before the frame's corner beside it.
+            const pulled = stickEnds(ring).find(({ at }) => near(at));
+            if (pulled) {
+                return { kind: 'end', ring: s.index, end: pulled.end, from: structuredClone(this.host.level()) };
+            }
+            return this.cornerAt(point, new Set([ring.id]), ring.position);
         }
         const stop = this.stopTips(ring).findIndex(near);
         if (stop >= 0) return { kind: 'stop', ring: s.index, index: stop };
-        if (ring.shape !== 'bezier') return null;
-        const key = BEZIER.find(name => ring[name] && near(localToWorld(ring, ring[name]!)));
-        return key ? { kind: 'bezier', ring: s.index, key } : null;
+        if (ring.shape === 'bezier') {
+            const key = BEZIER.find(name => ring[name] && near(localToWorld(ring, ring[name]!)));
+            if (key) return { kind: 'bezier', ring: s.index, key };
+        }
+        const dx = point.x - ring.position.x, dy = point.y - ring.position.y;
+        if (this.mode === 'rotate') {
+            // Anywhere on the dashed circle turns, as the dot does.
+            if (!near(this.turnHandle(s.index)) && Math.abs(Math.hypot(dx, dy) - this.turnRadius(ring)) > 14) return null;
+            return { kind: 'turn', ring: s.index, offset: Math.atan2(dy, dx) * 180 / Math.PI - (ring.angle ?? 0) };
+        }
+        // An arrow's shaft gives way to any element under the pointer; its head does not.
+        const bare = !this.scene!.rings.some(item => item.distanceTo(point) <= 8);
+        const arrow = this.arrows(ring).find(({ axis, tip }) => near(tip) || bare && (axis === 'x'
+            ? Math.abs(dy) < 14 && dx > 0 && point.x < tip.x
+            : Math.abs(dx) < 14 && dy > 0 && point.y < tip.y));
+        return arrow ? { kind: 'ring', ring: s.index, offset: { x: dx, y: dy }, axis: arrow.axis } : null;
     }
 
     /**
@@ -482,6 +542,37 @@ export class BoardEditor {
         this.selection = null;
         return null;
     }
+}
+
+function drawTurnRing(context: CanvasRenderingContext2D, center: PointData, radius: number): void {
+    context.save();
+    context.setLineDash([14, 10]);
+    context.lineWidth = 5;
+    context.strokeStyle = '#00a9c4';
+    context.beginPath();
+    context.arc(center.x, center.y, radius, 0, Math.PI * 2);
+    context.stroke();
+    context.restore();
+}
+
+function drawArrow(context: CanvasRenderingContext2D, from: PointData, tip: Point, axis: 'x' | 'y', color: string): void {
+    // Along the axis, then across it.
+    const along = axis === 'x' ? { x: 1, y: 0 } : { x: 0, y: 1 };
+    const at = (back: number, side: number) =>
+        [tip.x - along.x * back + along.y * side, tip.y - along.y * back + along.x * side] as const;
+    context.save();
+    context.strokeStyle = context.fillStyle = color;
+    context.lineWidth = 6;
+    context.beginPath();
+    context.moveTo(from.x, from.y);
+    context.lineTo(...at(20, 0));
+    context.stroke();
+    context.beginPath();
+    context.moveTo(...at(-8, 0));
+    context.lineTo(...at(24, 16));
+    context.lineTo(...at(24, -16));
+    context.fill();
+    context.restore();
 }
 
 function invalid(level: LevelData, marks: Selection[]): NonNullable<Highlight['invalid']> {

@@ -2,8 +2,9 @@ import { fullCheck, validate } from '../check/validate';
 import type { LevelDocument } from '../edit/LevelDocument';
 import { download, zip } from '../store/download';
 import { ask, tell } from './dialog';
-import { canOpenFolder, openFolder } from '../store/folder';
+import { allowFolder, canOpenFolder, folderTarget, pickFolder, type FolderHandle } from '../store/folder';
 import { fileName, toText } from '../store/levels';
+import { recentFolders, remember } from '../store/recent';
 import type { Workspace } from '../store/Workspace';
 
 export interface FilesHost {
@@ -24,17 +25,42 @@ export function bindFiles(host: FilesHost): void {
     const { workspace } = host;
     const input = $<HTMLInputElement>('files');
 
+    const recent = $<HTMLSelectElement>('recent');
+    let folders: FolderHandle[] = [];
+
+    async function listRecent(): Promise<void> {
+        folders = canOpenFolder() ? await recentFolders() : [];
+        recent.replaceChildren(new Option('Open recent\u2026', ''), ...folders.map((folder, i) => new Option(folder.name, String(i))));
+        recent.hidden = !folders.length;
+    }
+
+    const mayDiscard = async () => !workspace.unsaved.length
+        || await ask('Open a folder?', 'The unsaved changes will be discarded.', 'Discard and open', true);
+
+    async function use(folder: FolderHandle): Promise<void> {
+        await workspace.use(folderTarget(folder));
+        await host.show(workspace.numbers[0]);
+        await remember(folder);
+        await listRecent();
+    }
+
     async function openLevels(): Promise<void> {
-        if (workspace.unsaved.length
-            && !await ask('Open a folder?', 'The unsaved changes will be discarded.', 'Discard and open', true)) return;
+        if (!await mayDiscard()) return;
+        let folder: FolderHandle;
         try {
-            await workspace.use(await openFolder());
+            folder = await pickFolder();
         } catch (error) {
             // Closing the folder dialog is not a failure.
-            if ((error as Error).name !== 'AbortError') await tell('Could not open the folder', (error as Error).message);
-            return;
+            if ((error as Error).name === 'AbortError') return;
+            throw error;
         }
-        await host.show(workspace.numbers[0]);
+        await use(folder);
+    }
+
+    async function openRecent(folder: FolderHandle): Promise<void> {
+        if (!await mayDiscard()) return;
+        if (!await allowFolder(folder)) return tell('Could not open the folder', 'The browser was not allowed to edit it.');
+        await use(folder);
     }
 
     async function importFiles(files: File[]): Promise<void> {
@@ -87,6 +113,13 @@ export function bindFiles(host: FilesHost): void {
     const run = (action: () => Promise<void>) => () => void action().catch(error => tell('Something went wrong', (error as Error).message));
     $('open-folder').hidden = !canOpenFolder();
     $('open-folder').onclick = run(openLevels);
+    recent.onchange = run(async () => {
+        const folder = folders[Number(recent.value)];
+        // Back to the title, so the same folder can be chosen again.
+        recent.value = '';
+        if (folder) await openRecent(folder);
+    });
+    run(listRecent)();
     $('import').onclick = () => input.click();
     input.onchange = run(async () => {
         const files = Array.from(input.files ?? []);

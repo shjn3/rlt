@@ -1,7 +1,6 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, normalizePath, type Plugin } from 'vite';
-import { levelsApi } from './server/levelsApi';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 /** The game project. Set ROTATE_RINGS when it is not next to this folder. */
@@ -24,7 +23,7 @@ function engineStandIns(): Plugin {
 }
 
 export default defineConfig({
-    plugins: [engineStandIns(), levelsApi(game)],
+    plugins: [engineStandIns()],
     resolve: {
         alias: [
             { find: /^cc$/, replacement: shim('cc.ts') },

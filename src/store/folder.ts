@@ -5,8 +5,10 @@ interface FileHandle {
     getFile(): Promise<File>;
     createWritable(): Promise<{ write(data: string): Promise<void>; close(): Promise<void> }>;
 }
-interface FolderHandle {
+export interface FolderHandle {
     name: string;
+    isSameEntry(other: FolderHandle): Promise<boolean>;
+    requestPermission(options: { mode: 'readwrite' }): Promise<'granted' | 'denied' | 'prompt'>;
     keys(): AsyncIterable<string>;
     getFileHandle(name: string, options?: { create: boolean }): Promise<FileHandle>;
     removeEntry(name: string): Promise<void>;
@@ -18,8 +20,14 @@ const picker = () => (window as unknown as { showDirectoryPicker?: Picker }).sho
 export const canOpenFolder = () => !!picker();
 
 /** A folder of level files on this computer. Saving writes straight into it. */
-export async function openFolder(): Promise<LevelTarget> {
-    const folder = await picker()!.call(window, { mode: 'readwrite' });
+export const pickFolder = (): Promise<FolderHandle> => picker()!.call(window, { mode: 'readwrite' });
+
+/** Asks to use a folder again; the browser only allows that straight after a click. */
+export async function allowFolder(folder: FolderHandle): Promise<boolean> {
+    return await folder.requestPermission({ mode: 'readwrite' }) === 'granted';
+}
+
+export function folderTarget(folder: FolderHandle): LevelTarget {
     const read = async (n: number) => (await (await folder.getFileHandle(fileName(n))).getFile()).text();
     const known = new Set<number>();
     return {

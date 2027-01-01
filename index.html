@@ -11,6 +11,7 @@
             <strong class="brand"><span></span>Ring Editor</strong>
             <div class="group">
                 <button id="open-folder" data-icon="folder">Open levels folder</button>
+                <select id="recent" aria-label="Open a recent folder" hidden></select>
             </div>
             <div class="group">
                 <button id="import" data-icon="import">Import files</button>
@@ -36,6 +37,7 @@
                 <button id="save-all" data-icon="save">Save all</button>
                 <button id="duplicate" data-icon="copy">Duplicate</button>
                 <button id="open-random" data-icon="dice">Random level</button>
+                <button id="shuffle-colors" data-icon="dice">Shuffle colours</button>
             </div>
             <div class="group">
                 <button id="play" data-icon="play">Playtest</button>
@@ -70,7 +72,11 @@
         <div id="view-bar">
             <label><input type="checkbox" id="magnet" checked> Magnet <kbd>M</kbd></label>
             <label><input type="checkbox" id="ids" checked> IDs <kbd>Shift+I</kbd></label>
-            <label><input type="checkbox" id="scale"> Scale <kbd>S</kbd></label>
+            <span id="transform" role="group" aria-label="Transform tool">
+                <button data-mode="move" aria-pressed="true">Move <kbd>W</kbd></button>
+                <button data-mode="rotate" aria-pressed="false">Rotate <kbd>E</kbd></button>
+                <button data-mode="scale" aria-pressed="false">Scale <kbd>S</kbd></button>
+            </span>
             <label>Grid
                 <select id="snap">
                     <option value="0">off</option>
@@ -128,7 +134,7 @@
         <h3>Mouse</h3>
         <dl>
             <dt>Click</dt><dd>Select an element</dd>
-            <dt>Drag</dt><dd>Move it; drag the blue dot to turn it</dd>
+            <dt>Drag</dt><dd>Move it; with the Rotate tool, drag the dashed circle to turn it</dd>
             <dt>Drag empty board</dt><dd>Select what the box touches; with Shift, add to the selection</dd>
             <dt>Drag inside a frame</dt><dd>Move the selection</dd>
             <dt>Shift + click</dt><dd>Add or remove an element from the selection</dd>
@@ -143,8 +149,9 @@
             <dt>Ctrl + Y, Ctrl + Shift + Z</dt><dd>Redo</dd>
             <dt>Ctrl + S</dt><dd>Save</dd>
             <dt>1, 2, 3, 4</dt><dd>Creation tool: arc, line, circle, L-stick</dd>
-            <dt>Shift + 1 to 6</dt><dd>Colour the selected elements: orange, cyan, green, blue, purple, red</dd>
+            <dt>Shift + 1 to 8</dt><dd>Colour the selected elements: orange, cyan, green, blue, purple, red, dark green, dark blue</dd>
             <dt>[ and ]</dt><dd>Previous or next colour; with a creation tool, smaller or bigger</dd>
+            <dt>R, T</dt><dd>With the arc or a stick tool, turn it 45° anticlockwise or clockwise before placing it</dd>
             <dt>I, then click</dt><dd>Eyedropper: give the selection the clicked element's colour</dd>
             <dt>L, then click</dt><dd>Lock the selected element onto the clicked one</dd>
             <dt>V</dt><dd>Select tool. A creation button holds its element: click the board to place it</dd>
@@ -156,7 +163,7 @@
             <dt>Ctrl + J</dt><dd>Duplicate the element</dd>
             <dt>Delete</dt><dd>Remove the selection</dd>
             <dt>M</dt><dd>Magnet on or off</dd>
-            <dt>S</dt><dd>Scale mode on or off</dd>
+            <dt>W, E, S</dt><dd>Move, rotate or scale tool for the selected element; with Scale, a yellow dot pulls one stick leg or widens a line or U-stick (Shift: that side only)</dd>
             <dt>Shift + I</dt><dd>Show or hide element ids</dd>
         </dl>
         <h3>View and play</h3>

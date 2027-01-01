@@ -1,6 +1,7 @@
 import { Vec2 } from 'cc';
 import type { LevelData } from '#game/levels/LevelData';
 import { RingRotation, type RingObject } from '#game/RingObject';
+import { locksOf } from '../game/scene';
 import { Playtest } from '../play/Playtest';
 
 const TURN = 3;
@@ -31,13 +32,19 @@ const find = (play: Playtest, id: string) => play.scene.rings.find(ring => ring.
 const waiting = (ring: RingObject) => ring.rotationMode === RingRotation.Auto && !ring.blocked;
 const pose = (ring: RingObject) =>
     `${Math.round(ring.node.position.x / 3)},${Math.round(ring.node.position.y / 3)},${Math.round(ring.node.angle / TURN)}`;
-const stateKey = (play: Playtest) => active(play).map(ring => `${ring.objectId}:${pose(ring)}`).join('|');
+const stateKey = (play: Playtest) =>
+    `${play.holding}|` + active(play).map(ring => `${ring.objectId}:${pose(ring)}`).join('|');
+/** What still stands in the way: elements and the locks between them. */
+const remaining = (play: Playtest) => active(play).length + play.holding;
 const start = (level: LevelData) => new Playtest(structuredClone(level), () => { }, false);
 
 /** Moves an element one increment at a time, yielding the count, until it can go no further. */
 function* drag(play: Playtest, ring: RingObject, direction: 1 | -1): Generator<number> {
-    // A stick is pushed along its latch's axis. Sideways and upwards pushes would cancel out on a diagonal one.
-    const axis = (play.level.singleLatches?.find(pin => pin.targetId === ring.objectId)?.angle ?? 0) * Math.PI / 180;
+    // A stick is pushed along its latch's axis, or the way it runs through a ring's lock. Sideways and upwards
+    // pushes would cancel out on a diagonal one.
+    const latch = play.level.singleLatches?.find(pin => pin.targetId === ring.objectId);
+    const lock = locksOf(play.scene).find(pin => !pin.standalone && pin.holding && pin.targetId === ring.objectId);
+    const axis = (latch?.angle ?? (lock ? lock.node.angle + lock.node.parent!.angle : 0)) * Math.PI / 180;
     const push = new Vec2(Math.cos(axis) * SLIDE * direction, Math.sin(axis) * SLIDE * direction);
     const limit = ring.slide ? 400 : 360 / TURN;
     for (let count = 1; count <= limit; count++) {
@@ -87,7 +94,7 @@ function after(level: LevelData, moves: Move[]): Playtest {
     return play;
 }
 
-/** The states one drag away. A drag that frees something is returned alone: freeing never makes things harder. */
+/** The states one drag away. A drag that releases an element is returned alone: freeing never makes things harder. */
 function expand(level: LevelData, moves: Move[], seen: Set<string>): { moves: Move[]; left: number }[] {
     const found: { moves: Move[]; left: number }[] = [];
     for (const { objectId: id } of active(after(level, moves))) {
@@ -96,21 +103,25 @@ function expand(level: LevelData, moves: Move[], seen: Set<string>): { moves: Mo
             const ring = find(play, id);
             if (!ring.node.active) continue;
             const auto = waiting(ring);
-            if (!auto && !ring.canDrag()) continue;
+            // A ring that carries a lock cannot be turned by hand.
+            if (!auto && (!ring.canDrag() || (ring.blocked && !ring.slide))) continue;
             if (auto && direction !== Math.sign(ring.rotationSpeed)) continue;
-            const freed = (count: number) => [{ moves: [...moves, { id, direction, count }], left: active(play).length }];
+            const freed = (count: number) => [{ moves: [...moves, { id, direction, count }], left: remaining(play) }];
             if (letGo(play, ring)) return freed(0);
             let last = 0;
+            let holding = play.holding;
             const keep = (count: number) => {
                 const key = stateKey(play);
                 if (!count || seen.has(key)) return;
                 seen.add(key);
-                found.push({ moves: [...moves, { id, direction, count }], left: active(play).length });
+                found.push({ moves: [...moves, { id, direction, count }], left: remaining(play) });
             };
             for (const count of drag(play, ring, direction)) {
                 last = count;
                 if (letGo(play, ring)) return freed(count);
-                if (count % SAMPLE === 0) keep(count);
+                // A lock has just let go or taken hold: a narrow window a sample could step over.
+                if (count % SAMPLE === 0 || play.holding !== holding) keep(count);
+                holding = play.holding;
             }
             // Where it stopped against something.
             if (last % SAMPLE) keep(last);
@@ -149,7 +160,7 @@ export function solve(level: LevelData, millis = MAX_MILLIS): Solution {
     const began = Date.now();
     const seen = new Set<string>();
     const first = start(level);
-    const queue = [{ moves: [] as Move[], left: active(first).length }];
+    const queue = [{ moves: [] as Move[], left: remaining(first) }];
     let best = queue[0];
     let states = 0;
     seen.add(stateKey(first));

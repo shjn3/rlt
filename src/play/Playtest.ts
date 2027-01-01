@@ -1,7 +1,7 @@
 import { Vec2 } from 'cc';
 import type { LevelData } from '#game/levels/LevelData';
 import { RingObject, RingRotation } from '#game/RingObject';
-import { buildScene, type Scene } from '../game/scene';
+import { buildScene, locksOf, type Scene } from '../game/scene';
 import type { Point } from '../view/camera';
 
 /** Plays a level with the game's collision and release code. */
@@ -67,16 +67,22 @@ export class Playtest {
         this.changed();
     }
 
-    tryRelease(ring: RingObject): boolean {
-        if (!this.scene.links.canRelease(ring)) return false;
-        this.release(ring);
-        return true;
+    /** Locks that still hold something. */
+    get holding(): number {
+        return locksOf(this.scene).filter(lock => lock.holding).length;
     }
 
-    /** Breaks the ring, then everything that was only held by what broke. */
-    private release(first: RingObject): void {
-        first.releasing = true;
-        let sources = [first];
+    /** Lets go of an element. True when that broke something. */
+    tryRelease(ring: RingObject): boolean {
+        const free = this.scene.links.letGo(ring);
+        if (free.length) this.release(free);
+        return free.length > 0;
+    }
+
+    /** Breaks the rings, then everything that was only held by what broke. */
+    private release(first: RingObject[]): void {
+        for (const ring of first) ring.releasing = true;
+        let sources = first;
         while (sources.length) {
             const freed = sources.flatMap(source => {
                 const items = this.scene.links.detach(source);

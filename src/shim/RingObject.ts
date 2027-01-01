@@ -21,6 +21,7 @@ export class RingObject extends Component {
     sweepAngle = 320;
     length = 360;
     legLength = 120;
+    rightLegLength = 0;
     bendRadius = 44;
     latchPosition = 0.5;
     ringMaterial = null;

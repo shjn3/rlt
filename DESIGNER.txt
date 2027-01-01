@@ -4,16 +4,21 @@ SETUP
 1. Keep this folder anywhere on your computer. Nothing to install.
 2. Double-click level-editor.html. Use Chrome or Edge.
 3. Click "Open levels folder", choose the "levels" folder next to this file, and allow editing.
+   Next time, pick it from "Open recent" and allow editing again.
 
 WORKING
 - Pick a level on the left. A tick means it is valid, a cross that something is wrong. "+" or
   "Duplicate" makes the next number. The bin deletes a level and moves later ones down a number.
-- Click an element to select it. Drag to move. Drag the blue dot to turn.
+- Click an element to select it. Drag to move.
+- Under the board: Move (W) has arrows that move along one direction, Rotate (E) has a dashed circle
+  to drag round, and Scale (S) has a frame.
 - A circle or arc can carry stop pins: select it and click "Add stop pin". A stop pin turns with
-  its ring and blocks other elements. Drag its white dot to move it, inside the ring to point it inward.
+  its ring and blocks other elements. Drag its white dot to move it, away from or towards the ring to make it longer or shorter, or
+  inside the ring to point it inward.
 - The magnet (M) catches centres, stick ends, alignment lines and 45 degree angles.
   It puts a lock or latch onto its element. A band must cross a lock straight: keep the two
   ring centres in line with the lock's handle, and the magnet will catch that line. Hold Alt to drag freely.
+- A stick held only by a ring's lock slides through the lock; it does not turn in play.
 - A stick turns to any angle and its latches turn with it. A latch only slides along its stick,
   in the direction of the edge it is on. The magnet catches the middle and ends of that edge and
   lines it up with other elements. A new U-stick has a latch on each leg.
@@ -23,19 +28,24 @@ WORKING
   Drag inside the blue frame to move the selection.
 - Shift+click picks several elements (or press Shift+A, then click them; Esc ends). Drag one to move
   them together, or drag a corner of the frame to scale them.
-- To resize one element, tick "Scale" (S) under the board and drag a corner of its frame.
-  Untick it to turn elements with the blue dot again.
+- To resize one element, choose "Scale" (S) under the board and drag a corner of its frame.
+  On an L-stick or U-stick, drag a yellow dot to make just that arm or leg longer or shorter.
+  The two dots on a line or a U-stick's middle edge make it wider or narrower; hold Shift to move only that side.
 - The level list can be searched by number or filtered. It shows 15 levels a page.
 - Text too small? "Settings" at the top makes the whole editor larger.
 - "Random level" at the top makes a level that can be solved, from the shapes, amounts and colours you choose.
 - "Create" on the left adds rings, sticks and markers. "Elements" lists them; click one to select it.
   "IDs" (Shift+I) shows or hides element names.
 - Quick lock: select element A, press L, click element B. A gets a lock that holds B. Esc cancels.
+- To mirror: select one or more elements and click "Mirror copy: vertical line" (left to right) or
+  "horizontal line" (top to bottom) in the panel on the right.
 - To line elements up, select two or more and use the align buttons in the panel on the right.
 - To give lock hands the same length, select the circles and arcs (or Ctrl+A), then click
   "Equal lock hands" on the right, or type a length. The rings move to fit.
 - Keys 1, 2, 3, 4 pick the arc, line, circle and L-stick tools.
-- Shift+1 to 6 colour the selection: orange, cyan, green, blue, purple, red. [ and ] step through them.
+- With the arc or a stick tool, R turns it 45° anticlockwise and T turns it clockwise
+  before you place it.
+- Shift+1 to 8 colour the selection: orange, cyan, green, blue, purple, red, dark green, dark blue. [ and ] step through them.
 - Eyedropper: select elements, press I, click another element to copy its colour.
 - Pick an element under Create, then click the board to place it. Press V to go back to selecting.
   While placing, [ makes the element smaller and ] bigger.
@@ -48,16 +58,20 @@ WORKING
 - "Find solution" (or "Check level") lists the moves that clear the level. "Play solution" shows them
   on the board; "Stop" goes back to editing. "No solution found" is a strong hint, not proof.
 - "Auto play" plays this level and then each one after it by itself. Press the button again to stop.
+- If a level has overlaps or no solution, "Auto play" first changes its spacing and element size.
+  Ctrl+Z undoes that. It can take up to a minute.
+- "Shuffle colours" swaps the level's colours: elements that matched still match.
 - "Playtest" lets you play it yourself.
 - Ctrl+J duplicates the selected element. Ctrl+C and Ctrl+V copy it, also into another level.
   Several selected elements copy together, keeping their places and the locks between them.
   A single copied ring comes without its locks; a copied stick keeps its latches.
 - "Shortcuts" (or ?) lists every key and mouse action.
-- Ctrl+S saves the level into the folder. Ctrl+Z and Ctrl+Y undo and redo.
+- Ctrl+S saves the level into the folder, or in the browser if no folder is open. Ctrl+Z and Ctrl+Y undo and redo.
 
 SENDING LEVELS BACK
 Zip the "levels" folder, or click "Export all (.zip)", and send it.
 
 OTHER BROWSERS
 "Open levels folder" is hidden outside Chrome and Edge. Use "Import files" (or drop the
-files on the page), edit, then "Export all (.zip)". Nothing is kept after closing the page.
+files on the page), edit, click "Save all", then "Export all (.zip)". Saved levels stay in the
+browser until you clear its site data.

@@ -1,7 +1,7 @@
 import { GameSettings } from '#game/config/GameSettings';
 import type { LevelData, LockDefinition, RingDefinition } from '#game/levels/LevelData';
 import type { Point } from '../view/camera';
-import { lockAngle, moveRing, round, worldToLocal } from './elements';
+import { isInside, lockAngle, moveRing, round, worldToLocal } from './elements';
 
 /**
  * Giving locks between circles and arcs hands of one length. A hand is what shows of a lock
@@ -18,7 +18,8 @@ const isRound = (ring: RingDefinition) => (ring.shape === 'circle' || ring.shape
 function links(level: LevelData): Link[] {
     return level.rings.filter(isRound).flatMap(owner => (owner.locks ?? []).flatMap(lock => {
         const target = level.rings.find(ring => ring.id === lock.targetId);
-        return target && target !== owner && isRound(target) ? [{ owner, target, lock }] : [];
+        // A lock reaching inward has no hand to even out: moving it would pull its target outside.
+        return target && target !== owner && isRound(target) && !isInside(owner, target) ? [{ owner, target, lock }] : [];
     }));
 }
 

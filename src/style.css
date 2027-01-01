@@ -186,3 +186,6 @@ nav, aside, #stats-column { scrollbar-width: thin; scrollbar-color: var(--line) 
 #stats-column { padding-right: 4px; }
 .tool, .element { padding-block: 3px; margin-bottom: 1px; }
 .add-group { margin-bottom: 6px; }
+
+#transform { display: inline-flex; gap: 2px; }
+#transform button[aria-pressed=true] { background: var(--accent-fill); border-color: var(--accent); }

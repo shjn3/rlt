@@ -25,5 +25,7 @@ export function readLevel(text: string): LevelData {
     // Some Windows editors start a file with a byte order mark.
     const level = JSON.parse(text.replace(/^\uFEFF/, '')) as LevelData;
     if (level?.version !== 1 || !Array.isArray(level.rings)) throw new Error('This is not a level file');
+    // Older files set a band width; the game's own is used everywhere.
+    for (const ring of level.rings) delete (ring as { thickness?: number }).thickness;
     return level;
 }

@@ -20,7 +20,7 @@ export const MOST = 15;
 const COLUMNS = 3, ROWS = 5;
 const CELL = 340, WIDTH = 1040, HEIGHT = 1700;
 /** The ring skins the game has. */
-export const SKINS = [1, 2, 3, 4, 5, 6];
+export const SKINS = [1, 2, 3, 4, 5, 6, 7, 8];
 const SOLVE_MILLIS = 2500;
 
 interface Cell { column: number; row: number }

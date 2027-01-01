@@ -23,7 +23,7 @@ export function buildScene(level: LevelData): Scene {
         const node = new Node(definition.id);
         board.addChild(node);
         const ring = node.addComponent(RingObject);
-        builder.configure(ring, definition);
+        builder.configure(ring, definition, level.thickness);
         return ring;
     });
     for (const ring of rings) {

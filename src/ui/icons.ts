@@ -31,6 +31,9 @@ const PATHS = {
     'align-bottom': 'M3 20h18M6 4h4v12H6zm8 5h4v7h-4z',
     'distribute-x': 'M4 3v18M20 3v18M10 7h4v10h-4z',
     'distribute-y': 'M3 4h18M3 20h18M7 10h10v4H7z',
+    // A dashed line with a triangle either side: what is there, and its copy.
+    'mirror-vertical': 'M12 3v3m0 3v3m0 3v3m0 3v0M9 7v10H3zm6 0v10h6z',
+    'mirror-horizontal': 'M3 12h3m3 0h3m3 0h3m3 0h0M7 9h10V3zm0 6h10v6z',
     cursor: 'M5 3l14 8-6 2-3 6z',
     circle: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z',
     arc: 'M17 5.7A8 8 0 1 1 7 5.7',

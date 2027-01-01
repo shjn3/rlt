@@ -13,5 +13,5 @@
             "#game/RingObject": ["./src/shim/RingObject.ts"],
             "#game/RingLock": ["./src/shim/RingLock.ts"] }
     },
-    "include": ["src", "server", "vite.config.ts"]
+    "include": ["src", "vite.config.ts"]
 }

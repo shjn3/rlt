@@ -1,9 +1,9 @@
 import { UITransform, Vec2, Vec3 } from 'cc';
-import type { LevelData, LockDefinition } from '#game/levels/LevelData';
+import type { LevelData, LockDefinition, RingDefinition } from '#game/levels/LevelData';
 import { parseLevelData } from '#game/levels/LevelParser';
 import { RingShape, type RingObject } from '#game/RingObject';
-import { isStick, type Selection } from '../edit/elements';
-import { isAlong } from '../edit/sticks';
+import { isInside, isStick, type Selection } from '../edit/elements';
+import { across, isAlong } from '../edit/sticks';
 import { buildScene, type Scene } from '../game/scene';
 import { DESIGN } from '../view/camera';
 import { solve, type Solution } from './solve';
@@ -32,8 +32,10 @@ export function validate(level: LevelData, number: number): Issue[] {
     const warn = (message: string, ...marks: Selection[]) => add('warning', message, marks);
     if (!level.rings.length) error('The level has no elements.');
     level.rings.forEach((ring, index) => {
-        if (isStick(ring.shape) && !level.singleLatches?.some(pin => pin.targetId === ring.id)) {
-            error(`Stick "${ring.id}" needs a latch.`, { kind: 'ring', index });
+        // It slides on its latch pin, or without one through the ring lock that holds it.
+        if (isStick(ring.shape) && !level.singleLatches?.some(pin => pin.targetId === ring.id)
+            && !level.rings.some(owner => owner.locks?.some(lock => lock.targetId === ring.id))) {
+            error(`Stick "${ring.id}" needs a latch, or a lock from a ring.`, { kind: 'ring', index });
         }
     });
     try {
@@ -71,13 +73,17 @@ export function validate(level: LevelData, number: number): Issue[] {
                 .convertToWorldSpaceAR(new Vec3(lock.position.x, lock.position.y));
             const target = built(lock.targetId);
             const at: Selection = { kind: 'lock', ring: index, index: i };
+            // An owner inside its target reaches outward to it, so its handle points the other way.
+            const aim = level.rings.find(item => item.id === lock.targetId)!;
             const held: Selection = { kind: 'ring', index: level.rings.findIndex(item => item.id === lock.targetId) };
             if (!holds(target, world)) {
                 error(`The lock on "${ring.id}" is not on "${lock.targetId}", so it holds nothing.`, at, held);
             } else if (floats(target, world)) {
                 // The game only reads the direction from the target's centre: it plays, but looks broken.
                 error(`The lock on "${ring.id}" is off the band of "${lock.targetId}".`, at, held);
-            } else if (skew(target, world, (ring.angle ?? 0) + lock.angle) > MAX_SKEW) {
+            } else if (slanted(aim, world, (ring.angle ?? 0) + lock.angle)) {
+                error(`The lock on "${ring.id}" is not square on "${lock.targetId}". Drag it to straighten it.`, at, held);
+            } else if (skew(target, world, (ring.angle ?? 0) + lock.angle + (isInside(aim, ring) ? 180 : 0)) > MAX_SKEW) {
                 error(`"${lock.targetId}" crosses the lock on "${ring.id}" at a slant. `
                     + 'Its centre must be in line with the lock\'s handle.', at, held);
             }
@@ -160,6 +166,14 @@ function floats(target: RingObject, world: Vec3): boolean {
     const local = target.node.getComponent(UITransform)!.convertToNodeSpaceAR(world);
     const radius = Math.hypot(local.x / target.radiusX, local.y / target.radiusY);
     return Math.abs(radius - 1) * Math.min(target.radiusX, target.radiusY) > OFF_BAND;
+}
+
+/** A lock on a stick whose handle does not run straight across the edge under it. */
+function slanted(target: RingDefinition, world: Vec3, lockWorldAngle: number): boolean {
+    if (!isStick(target.shape)) return false;
+    const off = (lockWorldAngle - 90 - across(target, world, world)) * Math.PI / 180;
+    // Either way across will do.
+    return Math.abs(Math.sin(off)) > Math.sin(MAX_SKEW * Math.PI / 180);
 }
 
 /** The angle between a lock's handle and the radius of the band it holds. */

@@ -5,7 +5,7 @@ declare module '#game/levels/LevelData' {
     export interface SegmentData {
         shape: 'arc' | 'line' | 'bezier';
         center?: PointData; start?: PointData; end?: PointData; control1?: PointData; control2?: PointData;
-        radiusX?: number; radiusY?: number;
+        radiusX?: number; radiusY?: number; startAngle?: number; sweepAngle?: number;
         [key: string]: unknown;
     }
     export interface LockDefinition { targetId: string; position: PointData; angle: number }
@@ -21,9 +21,9 @@ declare module '#game/levels/LevelData' {
         sweepAngle?: number;
         length?: number;
         legLength?: number;
+        rightLegLength?: number;
         bendRadius?: number;
         latchPosition?: number;
-        thickness?: number;
         curveStart?: PointData;
         curveEnd?: PointData;
         control1?: PointData;
@@ -49,6 +49,7 @@ declare module '#game/levels/LevelData' {
         id: string;
         mode?: 'ball' | 'ring-release';
         chapter?: number;
+        thickness?: number;
         singleLatches?: LockDefinition[];
         markers?: PointData[];
         rings: RingDefinition[];
@@ -63,11 +64,11 @@ declare module '#game/levels/LevelParser' {
 declare module '#game/levels/RingBuilder' {
     import type { RingDefinition } from '#game/levels/LevelData';
     import type { RingObject } from '#game/RingObject';
-    export class RingBuilder { configure(ring: RingObject, data: RingDefinition): void; }
+    export class RingBuilder { configure(ring: RingObject, data: RingDefinition, thickness?: number): void; }
 }
 
 declare module '#game/themes/RingSkin' {
-    export enum RingSkinId { Orange = 1, Cyan = 2, Green = 3, Blue = 4, Purple = 5, Red = 6 }
+    export enum RingSkinId { Orange = 1, Cyan = 2, Green = 3, Blue = 4, Purple = 5, Red = 6, DarkGreen = 7, DarkBlue = 8 }
     export function ringSkinColor(id: number): { r: number; g: number; b: number; a: number };
 }
 
@@ -89,6 +90,7 @@ declare module '#game/gameplay/elements/ring/interaction/ElementLinks' {
         constructor(level: LevelData, rings: RingObject[]);
         readonly hasSingles: boolean;
         canRelease(ring: RingObject): boolean;
+        letGo(moved: RingObject): RingObject[];
         detach(source: RingObject): (RingObject | RingLock)[];
     }
 }
